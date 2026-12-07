@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build the fixed HandiHam public-safety profile from the historical parent."""
 import argparse
+import os
 import sys
 from pathlib import Path
 from build_current import ROOT, PATCH_DIR, prepare, run, out
@@ -40,6 +41,12 @@ def main():
                  DMR_REPLAY='n', SFR='n', SFR_DUALPATH_RX='n', SFR_CWID='n',
                  HOTSPOT_SPLIT='n', HOTSPOT='y', MONITOR_SCAN='n', CW='n',
                  SATELLITE_TLE='n', NET_HTTP='n', UI_KAWAII='n', APRS_IGATE='n')
+    # Only known, optional features may be customized. Core HandiHam changes stay enabled.
+    for feature in ('DSTAR', 'MDC1200', 'HOTSPOT'):
+        value = os.environ.get('HH_CONFIG_' + feature, flags[feature])
+        if value not in ('y', 'n'):
+            parser.error('HH_CONFIG_' + feature + ' must be y or n')
+        flags[feature] = value
     run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS='+args.cross,
         'GITVERSION='+version, 'GITDIRTY=', 'RFOUNDRY_GIT_TIME='+git_time,
         'RFOUNDRY_PRESET=custom', *(f'CONFIG_{k}={v}' for k,v in flags.items()),
