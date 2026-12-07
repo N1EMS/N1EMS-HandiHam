@@ -42,8 +42,20 @@ if not a.site_only:
     print('Firmware:',target)
 # Build the original site from source, replace only its CPS JS with matched
 # archived/tested editor sources. No stock images, personal codeplugs or captures.
+# The pinned upstream site parser originally reads only the FEATURES := line.
+# Later parent patches append switches using FEATURES +=; parse both forms.
+registry = tree/'site/rfoundrysite/repo.py'
+source = registry.read_text()
+marker = 'for append in re.finditer(r"^FEATURES'
+if marker not in source:
+    old = next(line for line in source.splitlines()
+               if 'return m.group(1).replace' in line)
+    new = old.replace('return ', 'names = ', 1) + '\n' + r'''	for append in re.finditer(r"^FEATURES\s*\+=\s*((?:.*\\\n)*.*)$", text, re.M):
+		names.extend(append.group(1).replace("\\\n", " ").split())
+	return list(dict.fromkeys(names))'''
+    registry.write_text(source.replace(old, new, 1))
 site=out/'cps'
-cmd=[sys.executable,str(tree/'site/build.py'),'--out',str(site)]
+cmd=[sys.executable,str(tree/'site/build.py'),'--out',str(site),'--ref','handiham-v0935']
 if a.repo_url:cmd.extend(['--repo-url',a.repo_url])
 subprocess.run(cmd,cwd=tree,check=True)
 shutil.copytree(ROOT/'tools/handiham-cps-overlay',site,dirs_exist_ok=True)
