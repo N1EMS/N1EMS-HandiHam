@@ -18,6 +18,15 @@ A practical radio for blind and low-vision operators, radio amateurs, and volunt
 
 ## Download / build
 
+### Offline CPS — v0.9.35 R2
+
+**[Download the owner-tested Offline CPS ZIP](https://n1ems.github.io/N1EMS-HandiHam/downloads/HandiHam-v0935-Offline-CPS-R2.zip)** · [GitHub download file](https://github.com/N1EMS/N1EMS-HandiHam/blob/gh-pages/downloads/HandiHam-v0935-Offline-CPS-R2.zip) · [SHA-256](https://github.com/N1EMS/N1EMS-HandiHam/blob/gh-pages/downloads/HandiHam-v0935-Offline-CPS-R2.zip.sha256)
+
+Extract the entire archive. On Windows, run `Start-HandiHam.cmd`; on macOS or Linux (Python 3 required), run the corresponding launcher. Test Radio Connection, then Read from Radio in Chrome or Edge. Includes standard serial transfer, accessible status messages and local POCSAG hotspot testing. No Internet connection or new firmware flash is required for normal offline CPS operation after download.
+
+[Web CPS](https://n1ems.github.io/N1EMS-HandiHam/codeplug/) · [Firmware and downloads](https://n1ems.github.io/N1EMS-HandiHam/flash/)
+
+
 **[Open the HandiHam v0.9.35 source branch](https://github.com/N1EMS/N1EMS-HandiHam/tree/handiham-v0935).** This default branch preserves the original upstream baseline; use the HandiHam branch for the build and CPS below.
 
 This source release contains no ready-to-flash binary, stock firmware, calibration dump, proprietary codec image, user codeplug or private hotspot settings.
