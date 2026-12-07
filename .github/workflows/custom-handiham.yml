@@ -1,0 +1,69 @@
+name: Build Your Own HandiHam
+on:
+  workflow_dispatch:
+    inputs:
+      dstar:
+        description: Include D-STAR
+        type: boolean
+        default: true
+      mdc1200:
+        description: Include MDC1200
+        type: boolean
+        default: true
+      hotspot:
+        description: Include USB MMDVM hotspot
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: handiham-v0935
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential bison flex texinfo zlib1g-dev libgmp-dev libmpfr-dev libmpc-dev clang python3-venv nlohmann-json3-dev
+      - uses: actions/cache@v4
+        id: toolchain
+        with:
+          path: toolchain
+          key: csky-toolchain-${{ runner.os }}-${{ hashFiles('tools/bootstrap_toolchain.sh', 'tools/bootstrap_newlib.sh', 'sources.lock.json') }}
+      - name: Build pinned C-SKY toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          SOURCES_ONLY: research/toolchain
+          JOBS: 4
+        run: |
+          sh tools/bootstrap_toolchain.sh
+          sh tools/bootstrap_newlib.sh
+      - name: Compile HandiHam and check memory and stacks
+        env:
+          HH_CONFIG_DSTAR: ${{ inputs.dstar && 'y' || 'n' }}
+          HH_CONFIG_MDC1200: ${{ inputs.mdc1200 && 'y' || 'n' }}
+          HH_CONFIG_HOTSPOT: ${{ inputs.hotspot && 'y' || 'n' }}
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install markdown-it-py==3.0.0 mdurl==0.1.2 resvg_py==0.5.0
+          .venv/bin/python tools/release_handiham.py --jobs 4
+          cd dist
+          sha256sum -c HandiHam-N1EMS-v0.9.35.bin.sha256
+          printf 'Source: %s\nDSTAR: %s\nMDC1200: %s\nHOTSPOT: %s\n' "$(git rev-parse HEAD)" "$HH_CONFIG_DSTAR" "$HH_CONFIG_MDC1200" "$HH_CONFIG_HOTSPOT" > build-options.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandiHam-custom-${{ github.run_id }}
+          path: |
+            dist/HandiHam-N1EMS-v0.9.35.bin
+            dist/HandiHam-N1EMS-v0.9.35.bin.sha256
+            dist/build-options.txt
+            dist/cps/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HandiHam-custom-build-log
+          path: dist/*.log
