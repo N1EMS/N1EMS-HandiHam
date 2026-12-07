@@ -1,0 +1,46 @@
+{
+ "format": "rfoundry-site/1",
+ "git": "e89121e9",
+ "version": "e89121e-dirty",
+ "built": "2026-12-07",
+ "release": "",
+ "beta": "",
+ "branch": "",
+ "repo": "https://github.com/N1EMS/N1EMS-HandiHam",
+ "community": "https://www.facebook.com/groups/radiofoundry/",
+ "languages": [
+  {
+   "code": "en",
+   "name": "English",
+   "dir": "ltr",
+   "locale": "en-US"
+  },
+  {
+   "code": "es",
+   "name": "Español",
+   "dir": "ltr",
+   "locale": "es-ES"
+  },
+  {
+   "code": "it",
+   "name": "Italiano",
+   "dir": "ltr",
+   "locale": "it-IT"
+  },
+  {
+   "code": "zh",
+   "name": "简体中文",
+   "dir": "ltr",
+   "locale": "zh-CN"
+  }
+ ],
+ "default_language": "en",
+ "reports": {
+  "sentry_dsn": ""
+ },
+ "tool": {
+  "zip": "downloads/rfoundry-tool.zip",
+  "sha256": "ce5dfab08f5bc14bb8fc71a3906fb292bbb2b2253a2233c2da30258f27e638fa",
+  "size": 531426
+ }
+}
