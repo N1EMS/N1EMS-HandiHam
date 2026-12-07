@@ -1,0 +1,1 @@
+{"channels":[{"rx_hz":446075000,"tones":[600,900],"duration_ms":[1000,3000],"minimum_ms":[800,2400],"tx_on_ptt":false},{"rx_hz":446100000,"tones":[1060,1160,1270,1400,1530],"duration_ms":[70,70,70,70,70],"minimum_ms":[40,40,40,40,40],"tx_on_ptt":false}]}

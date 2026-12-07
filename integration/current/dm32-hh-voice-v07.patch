@@ -1,0 +1,139 @@
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -132,7 +132,23 @@
+ static uint8_t cb_seq;
+ static uint8_t cb_pattern;
+ #include "hh_voice.inc"
+-static unsigned hh_pos;
++static unsigned hh_pos, hh_word, hh_n;
++static int hh_pred, hh_idx, hh_prev;
++static uint8_t hh_req[48], hh_cb[48], hh_req_n;
++void beep_speech(const char *text, unsigned prefix)
++{
++ if (beep_busy()) return;
++ unsigned n=0;
++ if (prefix<24) hh_req[n++]=prefix;
++ for (; *text && n<sizeof hh_req; ++text) {
++  unsigned c=(unsigned char)*text;
++  if(c>='a' && c<='z') c-=32;
++  if(c>='A' && c<='Z') hh_req[n++]=34+c-'A';
++  else if(c>='0' && c<='9') hh_req[n++]=24+c-'0';
++  else if(c=='.') hh_req[n++]=23;
++ }
++ if(n) { hh_req_n=n; beep_play(BEEP_HH_SPELL,75,false); }
++}
+ static beep_gen_t cb_gen;	// the pattern's steps, taken when it started, and where it is
+ static volatile bool cb_active;
+ static volatile uint8_t cb_idle;
+@@ -429,8 +445,11 @@
+ 	if (seq != cb_seq) {
+ 		cb_seq = seq;
+ 		cb_pattern = req_pattern;
+-		if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_TARGET) {
+-			hh_pos = 0; cb_active = true;
++		if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_SPELL) {
++			hh_pos=hh_word=0; hh_pred=hh_idx=hh_prev=0;
++            if(cb_pattern==BEEP_HH_SPELL) { hh_n=hh_req_n; for(unsigned j=0;j<hh_n;j++) hh_cb[j]=hh_req[j]; }
++            else { hh_n=1; hh_cb[0]=cb_pattern-BEEP_HH_FM; }
++            cb_active=true;
+ 		} else {
+ 		const beep_seg_t *segs;
+ 		uint8_t count;
+@@ -466,15 +485,25 @@
+ 	}
+ 	cb_idle = 0;
+ 	stats.blocks++;
+-	if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_TARGET) {
+-		unsigned clip = cb_pattern - BEEP_HH_FM;
+-		for (unsigned i=0; i<AUDIO_BLOCK_SAMPLES; i++) {
+-			if (hh_pos >= hh_clips[clip].bytes * 2u) { cb_active=false; break; }
+-			unsigned q=(hh_clips[clip].data[hh_pos/2] >> ((hh_pos & 1u)*4u)) & 15u;
+-			hh_pos++;
+-			int32_t v=spk[i]+(int32_t)hh_levels[q]*req_level/100;
+-			spk[i]=(int16_t)(v>32767?32767:v< -32768?-32768:v);
+-		}
++	if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_SPELL) {
++        static const int8_t adjust[8]={-1,-1,-1,-1,2,4,6,8};
++        for(unsigned i=0;i<AUDIO_BLOCK_SAMPLES;i++) {
++            if(hh_word>=hh_n) { cb_active=false; break; }
++            unsigned clip=hh_cb[hh_word];
++            if(hh_pos>=hh_clips[clip].bytes*4u) { hh_word++; hh_pos=0; hh_pred=hh_idx=hh_prev=0; if(hh_word>=hh_n){cb_active=false;break;} clip=hh_cb[hh_word]; }
++            int sample;
++            if(!(hh_pos&1u)) {
++                unsigned k=hh_pos/2u, q=(hh_clips[clip].data[k/2]>>((k&1u)*4u))&15u;
++                int step=hh_steps[hh_idx], d=step>>3;
++                if(q&4)d+=step; if(q&2)d+=step>>1; if(q&1)d+=step>>2;
++                hh_prev=hh_pred; hh_pred+=(q&8)?-d:d;
++                if(hh_pred>32767)hh_pred=32767; if(hh_pred< -32768)hh_pred=-32768;
++                hh_idx+=adjust[q&7]; if(hh_idx<0)hh_idx=0; if(hh_idx>88)hh_idx=88;
++                sample=(hh_prev+hh_pred)/2;
++            } else sample=hh_pred;
++            hh_pos++; int32_t v=spk[i]+sample*req_level/100;
++            spk[i]=(int16_t)(v>32767?32767:v< -32768?-32768:v);
++        }
+ 		return true;
+ 	}
+ 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -56,6 +56,8 @@
+ 	BEEP_HH_POWER,
+ 	BEEP_HH_SQUELCH,
+ 	BEEP_HH_TARGET,
++	BEEP_HH_ZONE,
++	BEEP_HH_SPELL,
+ 	BEEP_HH_STATUS,
+ 	BEEP_COUNT
+ } beep_t;
+@@ -107,6 +109,7 @@
+ void beep_init(const hal_audio_t *audio);
+ // Start a pattern at level 1..100 (0 or BEEP_NONE: nothing). shared: the DMR voice stream is running and mixes the
+ // beep in; otherwise the beep starts its own stream. Replaces a pattern still playing
++void beep_speech(const char *text, unsigned prefix);
+ void beep_play(beep_t b, uint8_t level, bool shared);
+ // Play a pattern given as steps (n up to BEEP_CUSTOM_MAX; 0 or a step list with no tone: nothing). The steps are copied,
+ // so the caller's array may go. Two copies alternate: a pattern still playing is not rewritten under the audio side.
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11941,7 +11941,7 @@
+ #if CONFIG_DMR
+ 	static uint32_t hh_target;
+ #endif
+-	static uint16_t hh_channel;
++	static uint16_t hh_channel, hh_zone;
+ 	static uint8_t hh_mode, hh_vfo, hh_power, hh_sq;
+ 	static bool hh_valid;
+ 	static beep_t hh_pending;
+@@ -11950,6 +11950,7 @@
+ 		beep_t event = BEEP_NONE;
+ 		if (!hh_valid || hh_mode != sm->view.ch.mode) event = BEEP_HH_STATUS;
+ 		else if (hh_vfo != vfo) event = vfo == 1 ? BEEP_HH_VFOA : vfo == 2 ? BEEP_HH_VFOB : BEEP_HH_CHANNEL;
++		else if (hh_zone != sm->view.zone_index && !vfo) event = BEEP_HH_ZONE;
+ 		else if (hh_channel != sm->view.channel_number) event = BEEP_HH_CHANNEL;
+ 		else if (hh_hz != sm->view.ch.rx_hz) event = BEEP_HH_FREQ;
+ 		else if (hh_power != sm->view.power) event = BEEP_HH_POWER;
+@@ -11959,7 +11960,7 @@
+ 		hh_target = sm->view.dmr.target_id;
+ #endif
+ 		hh_valid = true; hh_mode = sm->view.ch.mode; hh_vfo = vfo;
+-		hh_channel = sm->view.channel_number; hh_hz = sm->view.ch.rx_hz;
++		hh_zone = sm->view.zone_index; hh_channel = sm->view.channel_number; hh_hz = sm->view.ch.rx_hz;
+ 		hh_power = sm->view.power; hh_sq = sm->view.squelch;
+ 		if (event != BEEP_NONE) { hh_pending = event; hh_changed_at = now_ms; }
+ 		if (hh_pending != BEEP_NONE && now_ms - hh_changed_at >= 250u && !sm->ptt &&
+@@ -11969,7 +11970,14 @@
+ 			if (level && ((hh_pending != BEEP_HH_POWER && hh_pending != BEEP_HH_SQUELCH) || level >= 2) &&
+ 			    (hh_pending != BEEP_HH_TARGET || level >= 3)) {
+ 				if (hh_pending == BEEP_HH_STATUS) hh_speak_mode(sm);
+-				else beep_play(hh_pending, 75, false);
++				else if (hh_pending == BEEP_HH_ZONE) beep_speech(sm->view.zone_name,20);
++                else if (hh_pending == BEEP_HH_CHANNEL) beep_speech(sm->view.ch.name,15);
++                else if (hh_pending == BEEP_HH_FREQ) {
++                    char f[12]; uint32_t hz=sm->view.ch.rx_hz;
++                    for(unsigned j=0;j<9;j++){unsigned k=8-j; f[k+(k>=3)]=(char)('0'+hz%10);hz/=10;}
++                    f[3]='.';f[10]=0;beep_speech(f,16);
++                }
++                else beep_play(hh_pending, 75, false);
+ 			}
+ 			hh_pending = BEEP_NONE;
+ 		}

@@ -1,0 +1,294 @@
+--- /dev/null
++++ b/core/pocsag/pocsag_inbox.h
+@@ -0,0 +1,36 @@
++#ifndef HH_POCSAG_INBOX_H
++#define HH_POCSAG_INBOX_H
++
++#include <stdint.h>
++#include <stdbool.h>
++
++#define HH_INBOX_SIZE 32
++#define HH_INBOX_TEXT_MAX 143
++
++typedef struct {
++    uint32_t id;
++    uint32_t cap;
++    uint32_t received_ms;
++    uint8_t function;
++    bool unread;
++    bool truncated;
++    char text[HH_INBOX_TEXT_MAX + 1];
++} hh_page_t;
++
++void hh_inbox_add(uint32_t cap,
++                  unsigned function,
++                  const char *text,
++                  uint32_t received_ms,
++                  bool truncated);
++
++uint16_t hh_inbox_count(void);
++uint16_t hh_inbox_unread(void);
++bool hh_inbox_get(uint16_t index, hh_page_t *out);
++bool hh_inbox_read(uint32_t id);
++bool hh_inbox_delete(uint32_t id);
++void hh_inbox_clear(void);
++void hh_inbox_set_lock(void (*lock)(void),
++                       void (*unlock)(void));
++bool hh_inbox_get_id(uint32_t id, hh_page_t *out);
++
++#endif
+--- /dev/null
++++ b/core/pocsag/pocsag_inbox.c
+@@ -0,0 +1,195 @@
++#include "pocsag_inbox.h"
++#include <string.h>
++
++static hh_page_t inbox[HH_INBOX_SIZE];
++static uint16_t count;
++static uint32_t serial;
++static void (*lock_fn)(void);
++static void (*unlock_fn)(void);
++
++void hh_inbox_set_lock(void (*l)(void),
++                       void (*u)(void))
++{
++    lock_fn = l;
++    unlock_fn = u;
++}
++
++static void inbox_lock(void)
++{
++    if (lock_fn)
++        lock_fn();
++}
++
++static void inbox_unlock(void)
++{
++    if (unlock_fn)
++        unlock_fn();
++}
++
++static void inbox_add_internal(uint32_t cap,
++                  unsigned function,
++                  const char *text,
++                  uint32_t received_ms,
++                  bool truncated)
++{
++    if (!text)
++        return;
++
++    if (count < HH_INBOX_SIZE)
++        count++;
++
++    memmove(&inbox[1], &inbox[0],
++            (count - 1) * sizeof(inbox[0]));
++
++    hh_page_t *m = &inbox[0];
++
++    memset(m, 0, sizeof(*m));
++
++    if (++serial == 0)
++        ++serial;
++
++    m->id = serial;
++    m->cap = cap;
++    m->function = function & 3u;
++    m->received_ms = received_ms;
++    m->unread = true;
++    m->truncated = truncated ||
++                   strlen(text) > HH_INBOX_TEXT_MAX;
++
++    strncpy(m->text, text, HH_INBOX_TEXT_MAX);
++    m->text[HH_INBOX_TEXT_MAX] = 0;
++}
++
++static uint16_t inbox_count_internal(void)
++{
++    return count;
++}
++
++static uint16_t inbox_unread_internal(void)
++{
++    uint16_t n = 0;
++
++    for (uint16_t i = 0; i < count; i++)
++        if (inbox[i].unread)
++            n++;
++
++    return n;
++}
++
++static bool inbox_get_internal(uint16_t index, hh_page_t *out)
++{
++    if (!out || index >= count)
++        return false;
++
++    *out = inbox[index];
++    return true;
++}
++
++static bool inbox_read_internal(uint32_t id)
++{
++    for (uint16_t i = 0; i < count; i++) {
++        if (inbox[i].id == id) {
++            inbox[i].unread = false;
++            return true;
++        }
++    }
++
++    return false;
++}
++
++static bool inbox_delete_internal(uint32_t id)
++{
++    for (uint16_t i = 0; i < count; i++) {
++        if (inbox[i].id == id) {
++            memmove(&inbox[i], &inbox[i + 1],
++                    (count - i - 1) * sizeof(inbox[0]));
++
++            count--;
++            memset(&inbox[count], 0, sizeof(inbox[0]));
++            return true;
++        }
++    }
++
++    return false;
++}
++
++static void inbox_clear_internal(void)
++{
++    memset(inbox, 0, sizeof(inbox));
++    count = 0;
++}
++
++void hh_inbox_add(uint32_t cap, unsigned function, const char *text, uint32_t received_ms, bool truncated)
++{
++    inbox_lock();
++    inbox_add_internal(cap, function, text, received_ms, truncated);
++    inbox_unlock();
++}
++
++uint16_t hh_inbox_count(void)
++{
++    inbox_lock();
++    uint16_t result = inbox_count_internal();
++    inbox_unlock();
++    return result;
++}
++
++uint16_t hh_inbox_unread(void)
++{
++    inbox_lock();
++    uint16_t result = inbox_unread_internal();
++    inbox_unlock();
++    return result;
++}
++
++bool hh_inbox_get(uint16_t index, hh_page_t *out)
++{
++    inbox_lock();
++    bool result = inbox_get_internal(index, out);
++    inbox_unlock();
++    return result;
++}
++
++bool hh_inbox_read(uint32_t id)
++{
++    inbox_lock();
++    bool result = inbox_read_internal(id);
++    inbox_unlock();
++    return result;
++}
++
++bool hh_inbox_delete(uint32_t id)
++{
++    inbox_lock();
++    bool result = inbox_delete_internal(id);
++    inbox_unlock();
++    return result;
++}
++
++void hh_inbox_clear(void)
++{
++    inbox_lock();
++    inbox_clear_internal();
++    inbox_unlock();
++}
++
++bool hh_inbox_get_id(uint32_t id, hh_page_t *out)
++{
++    bool found = false;
++
++    if (!out)
++        return false;
++
++    inbox_lock();
++
++    for (uint16_t i = 0; i < count; i++) {
++        if (inbox[i].id == id) {
++            *out = inbox[i];
++            found = true;
++            break;
++        }
++    }
++
++    inbox_unlock();
++    return found;
++}
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -442,8 +442,25 @@
+ }
+ #endif
+ 
++#if CONFIG_AIR
++#include "pocsag/pocsag_inbox.h"
++
++static void pager_lock(void)
++{
++    vTaskSuspendAll();
++}
++
++static void pager_unlock(void)
++{
++    (void)xTaskResumeAll();
++}
++#endif
++
+ void radio_core_start(void)
+ {
++#if CONFIG_AIR
++    hh_inbox_set_lock(pager_lock, pager_unlock);
++#endif
+ #if CONFIG_APRS
+ 	aprs_set_lock(copy_lock, copy_unlock);
+ #endif
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -14,6 +14,8 @@
+ #include "config.h"
+ #if CONFIG_AIR
+ #include "pocsag/pocsag_embedded.h"
++#include "pocsag/pocsag_inbox.h"
++#include "hal_time.h"
+ static hh_pager_t pager;
+ #endif
+ #include "hal_dtmf.h"
+@@ -1046,7 +1048,16 @@
+  sm->view.pager_cap = cap;
+  sm->view.pager_count++;
+  pocsag_text(data, bits, fn == 0, sm->view.pager_text, sizeof sm->view.pager_text);
+- (void)truncated;
++ static char page_text[HH_INBOX_TEXT_MAX + 2];
++
++    unsigned length = pocsag_text(
++        data, bits, fn == 0,
++        page_text, sizeof page_text);
++
++    hh_inbox_add(cap, fn, page_text,
++                 hal_millis(),
++                 truncated ||
++                 length > HH_INBOX_TEXT_MAX);
+  beep(sm, BEEP_MESSAGE);
+  changed(sm);
+ }

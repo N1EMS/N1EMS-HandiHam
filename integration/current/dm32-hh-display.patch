@@ -1,0 +1,145 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3002,7 +3002,8 @@
+ static bool draw_air_source(const radio_view_t *v, int y, int limit)
+ {
+ 	air_call_t c;
+-	const font_t *f = ui_layout.small;
++	const font_t *f = ui_layout.medium;
++	if (y + f->h > limit) f = ui_layout.small;
+ 	if (y + f->h > limit || !air_call(v, &c) || c.src == 0)
+ 		return false;
+ 
+@@ -3228,7 +3229,8 @@
+ 		bool air_rx = air_call(v, &ac);
+ 		if (air_rx) {
+ 			// On a two-row display, keep the caller if the destination pushed it out of the call line.
+-			bool omitted = air_call_line(&ac, sm, two ? y2 : y, s->label_first);
++			const font_t *af = (two ? y2 : y) + L->medium->h <= L->activity_y + L->activity_h ? L->medium : sm;
++			bool omitted = air_call_line(&ac, af, two ? y2 : y, s->label_first);
+ 			if (!two || (omitted && draw_air_source(v, y, y2)))
+ 				break;
+ 		}
+@@ -4235,6 +4237,81 @@
+ void ui_classic_recent_reset(void) {}
+ #endif
+ 
++// HandyHam: compact, consistent operational typography on the DM32.
++static void hh_home_row(const font_t *f, int *y, const char *str, color_t c)
++{
++    if (*y + f->h > ui_layout.hint_y) return;
++    *y = call_line(f, *y, str, c);
++}
++
++#if CONFIG_AIR
++static void hh_pager_home(const radio_view_t *v, const ui_state_t *s)
++{
++    const ui_layout_t *L = &ui_layout;
++    char buf[80]; sbuf_t b;
++    gfx_clear(ui_col.bg);
++    int y = ui_draw_top(v, s, "POCSAG", NULL) + 1;
++    if (!v->vfo) hh_home_row(L->medium, &y, v->ch.name, ui_col.fg);
++    sb_init(&b, buf, sizeof buf); sb_freq(&b, v->ch.rx_hz);
++    hh_home_row(L->large, &y, buf, ui_col.fg);
++    hh_home_row(L->medium, &y, v->pager_on ? "Pager RX" : "Pager OFF", v->pager_on ? ui_col.rx : ui_col.warn);
++    sb_init(&b, buf, sizeof buf);
++    if (v->pager_count) { sb_str(&b, "CAP "); sb_u32(&b, v->pager_cap, 1); }
++    else sb_str(&b, "RX only");
++    hh_home_row(L->medium, &y, buf, ui_col.fg);
++    if (v->pager_count) hh_home_row(L->small, &y, v->pager_text, ui_col.fg);
++    ui_draw_banner(s); ui_draw_bottom(s, home_hint(v, s));
++}
++#endif
++
++#if CONFIG_UI_KAWAII && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
++static bool hh_digital_home(const radio_view_t *v, const ui_state_t *s)
++{
++    if (!s->large_text || s->entry || v->hotspot || v->state == RS_TX_DENIED || v->tx_auto || v->aprs_tx) return false;
++    if (v->ch.mode != RADIO_MODE_DMR && v->ch.mode != RADIO_MODE_NXDN && v->ch.mode != RADIO_MODE_P25) return false;
++#if CONFIG_DMR_TRUNK
++    if (v->ch.mode == RADIO_MODE_DMR && v->t3.sys) return false;
++#endif
++#if CONFIG_P25
++    if (v->ch.mode == RADIO_MODE_P25 && v->p25.trunk) return false;
++#endif
++#if CONFIG_NXDN
++    if (v->ch.mode == RADIO_MODE_NXDN && v->nxdn.trunk) return false;
++#endif
++#if CONFIG_DMR
++    if (v->ch.mode == RADIO_MODE_DMR && (s->dmr_off || v->dmr.sfr_role || v->dmr.focus_id || v->dmr.tx_privacy ||
++        (v->state == RS_RX && (v->dmr.call.emergency || v->dmr.call.encrypted || v->dmr.call.gps_valid || v->dmr.alias[0] || v->dmr.rx_privacy_blocked)))) return false;
++#endif
++    const ui_layout_t *L = &ui_layout;
++    static char caller[48], target[48], detail[48], buf[48]; sbuf_t b;
++    bool tx = v->state == RS_TX;
++    bool rx = classic_air_caller(v, caller, sizeof caller);
++    classic_air_fields(v, rx, tx, target, sizeof target, detail, sizeof detail);
++#if CONFIG_DMR
++    if (v->ch.mode == RADIO_MODE_DMR) {
++        rx = v->state == RS_RX && v->dmr.active && v->dmr.call.src && (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER);
++        sb_init(&b, caller, sizeof caller); if (rx) sb_caller(&b, &v->dmr.call);
++        sb_init(&b, target, sizeof target);
++        if (rx) sb_target(&b, v->dmr.call.dst, !v->dmr.call.group, v->dmr.call.dst_name);
++        else sb_target(&b, v->dmr.target_id, v->dmr.target_private, v->dmr.target_name);
++        sb_init(&b, detail, sizeof detail); sb_str(&b, "CC "); sb_u32(&b, rx ? v->dmr.rx_cc : v->dmr.cc, 1);
++        sb_str(&b, " TS "); sb_u32(&b, rx && v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
++    }
++#endif
++    gfx_clear(ui_col.bg);
++    int y = ui_draw_top(v, s, mode_word(v), NULL) + 1;
++    if (!v->vfo) hh_home_row(L->medium, &y, v->ch.name, ui_col.fg);
++    sb_init(&b, buf, sizeof buf); sb_freq(&b, tx ? radio_tx_frequency(v) : v->ch.rx_hz);
++    const font_t *ff = gfx_text_width(L->large, buf) <= gfx_width() ? L->large : L->medium;
++    hh_home_row(ff, &y, buf, tx ? ui_col.tx : ui_col.fg);
++    hh_home_row(L->medium, &y, target, ui_col.fg);
++    if (rx) hh_home_row(L->medium, &y, caller, ui_col.rx);
++    hh_home_row(L->small, &y, detail, ui_col.dim);
++    ui_draw_banner(s); ui_draw_bottom(s, home_hint(v, s));
++    return true;
++}
++#endif
++
+ static void draw_home(const radio_view_t *v, const ui_state_t *s)
+ {
+ #if CONFIG_DUAL_WATCH
+@@ -4243,7 +4320,11 @@
+ 		return;
+ 	}
+ #endif
++#if CONFIG_AIR
++    if (v->ch.mode == RADIO_MODE_POCSAG || v->ch.kind == CODEPLUG_KIND_POCSAG) { hh_pager_home(v, s); return; }
++#endif
+ #if CONFIG_UI_KAWAII && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
++    if (hh_digital_home(v, s)) return;
+ 	if (classic_air_portrait(v, s)) return;
+ #endif
+ #if CONFIG_YSF
+@@ -5857,6 +5938,10 @@
+ 	};
+ 	if (pos < 0 || pos >= UI_QUICK_TILES)
+ 		return QT_POWER;
++#if CONFIG_AIR
++    if (v->ch.mode == RADIO_MODE_POCSAG || v->ch.kind == CODEPLUG_KIND_POCSAG)
++        return pos == 8 ? QT_BRIGHTNESS : QT_POWER;
++#endif
+ 	if (CONFIG_TALKAROUND && pos == 8 && !v->ch.rx_only && v->ch.kind == CODEPLUG_KIND_NONE &&
+ 	    v->ch.tx_hz != 0 && v->ch.tx_hz != v->ch.rx_hz &&
+ 	    (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) &&
+@@ -5939,6 +6024,17 @@
+ #endif
+ 	};
+ 	uint8_t kind = ui_quick_kind(tile, v);
++#if CONFIG_AIR
++    if (v->ch.mode == RADIO_MODE_POCSAG || v->ch.kind == CODEPLUG_KIND_POCSAG) {
++        if (tile != 8) {
++            sbuf_t q; sb_init(&q, label, label_len); sb_chr(&q, '1' + tile);
++            sb_str(&q, tile == 0 ? "Pager" : tile == 1 ? "RX only" : "--");
++            sb_init(&q, value, value_len);
++            if (tile == 0) sb_str(&q, v->pager_on ? "RX" : "OFF");
++            return false;
++        }
++    }
++#endif
+ 	bool editing = s->quick_edit && s->quick_focus == tile;
+ 	int32_t aes = kind == QT_AES ? (editing ? s->aes_edit : ui_vfo_aes_id(v)) : -1;
+ 	// The key type the value is from: AES unless the encoding says AES-128, Motorola Basic / Enhanced or scrambler

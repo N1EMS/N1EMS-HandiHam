@@ -1,0 +1,137 @@
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -36,6 +36,16 @@
+ 	BEEP_TX_PERMIT_DV,	// P25 / NXDN: talk now, played before keying (Motorola ASTRO 25 style)
+ 	BEEP_CALL_ALERT,	// incoming DMR call alert
+ 	BEEP_DMR_ROGER,		// local PTT release confirmation
++	BEEP_HH_FM,
++	BEEP_HH_DMR,
++	BEEP_HH_P25,
++	BEEP_HH_NXDN,
++	BEEP_HH_DSTAR,
++	BEEP_HH_YSF,
++	BEEP_HH_POCSAG,
++	BEEP_HH_READY,
++	BEEP_HH_PAGE,
++	BEEP_HH_STATUS,
+ 	BEEP_COUNT
+ } beep_t;
+ 
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -131,6 +131,8 @@
+ // Audio side
+ static uint8_t cb_seq;
+ static uint8_t cb_pattern;
++#include "hh_voice.inc"
++static unsigned hh_pos;
+ static beep_gen_t cb_gen;	// the pattern's steps, taken when it started, and where it is
+ static volatile bool cb_active;
+ static volatile uint8_t cb_idle;
+@@ -427,6 +429,9 @@
+ 	if (seq != cb_seq) {
+ 		cb_seq = seq;
+ 		cb_pattern = req_pattern;
++		if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_PAGE) {
++			hh_pos = 0; cb_active = true;
++		} else {
+ 		const beep_seg_t *segs;
+ 		uint8_t count;
+ #if CONFIG_CW
+@@ -451,6 +456,7 @@
+ 		}
+ 		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
+ 		cb_active = true;
++		}
+ 	}
+ 	if (!cb_active) {
+ 		if (cb_idle < 255) {
+@@ -460,6 +466,17 @@
+ 	}
+ 	cb_idle = 0;
+ 	stats.blocks++;
++	if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_PAGE) {
++		unsigned clip = cb_pattern - BEEP_HH_FM;
++		for (unsigned i=0; i<AUDIO_BLOCK_SAMPLES; i++) {
++			if (hh_pos >= hh_clips[clip].bytes * 2u) { cb_active=false; break; }
++			unsigned q=(hh_clips[clip].data[hh_pos/2] >> ((hh_pos & 1u)*4u)) & 15u;
++			hh_pos++;
++			int32_t v=spk[i]+(int32_t)hh_levels[q]*req_level/100;
++			spk[i]=(int16_t)(v>32767?32767:v< -32768?-32768:v);
++		}
++		return true;
++	}
+ 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+ 		int32_t v;
+ #if CONFIG_CW
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -229,7 +229,7 @@
+ #endif
+ 
+ // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
+-typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
++typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_HH_STATUS } ui_beep_t;
+ void ui_svc_beep(uint8_t beep);
+ // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
+ // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -602,7 +602,7 @@
+ {
+ 	static const uint8_t map[] = {
+ 		[UI_BEEP_KEY] = BEEP_KEY, [UI_BEEP_ERROR] = BEEP_ERROR, [UI_BEEP_MESSAGE] = BEEP_MESSAGE,
+-		[UI_BEEP_BATTERY_LOW] = BEEP_BATTERY_LOW, [UI_BEEP_CALL_ALERT] = BEEP_CALL_ALERT,
++		[UI_BEEP_BATTERY_LOW] = BEEP_BATTERY_LOW, [UI_BEEP_CALL_ALERT] = BEEP_CALL_ALERT, [UI_BEEP_HH_STATUS] = BEEP_HH_STATUS,
+ 	};
+ 	radio_req_beep(beep < sizeof map ? map[beep] : BEEP_KEY);
+ }
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -3047,7 +3047,7 @@
+ 		return;
+ 	}
+ 	if (ev->action == ACT_USER_3 && ev->gesture == GESTURE_LONG) {
+-		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
++		ui_svc_beep(UI_BEEP_HH_STATUS);
+ 		return;
+ 	}
+ 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -393,7 +393,7 @@
+ 			TR(ACT_TOAST_ADD_CONTACTS_IN_QDMR, "Add contacts in qdmr"));
+ 		break;
+ 	case A_SPEAK:
+-		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
++		ui_svc_beep(UI_BEEP_HH_STATUS);
+ 		break;
+ 	case A_SAVE_CHANNEL:
+ 		if (ui_try_save_channel())
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11378,6 +11378,24 @@
+ 		break;
+ #endif
+ 	case RREQ_BEEP:
++#if CONFIG_BEEP
++		if (req->arg == BEEP_HH_STATUS) {
++			if (sm->ptt || sm->hotspot || sm->standby || sm->view.state != RS_IDLE) break;
++			beep_t b=BEEP_HH_READY;
++			switch (sm->view.ch.mode) {
++			case RADIO_MODE_FM: b=BEEP_HH_FM; break;
++			case RADIO_MODE_DMR: b=BEEP_HH_DMR; break;
++			case RADIO_MODE_P25: b=BEEP_HH_P25; break;
++			case RADIO_MODE_NXDN: b=BEEP_HH_NXDN; break;
++			case RADIO_MODE_DSTAR: b=BEEP_HH_DSTAR; break;
++			case RADIO_MODE_YSF: b=BEEP_HH_YSF; break;
++			case RADIO_MODE_POCSAG: b=BEEP_HH_POCSAG; break;
++			default: break;
++			}
++			beep_play(b, 75, beep_shared_now());
++			break;
++		}
++#endif
+ 		if (req->arg == BEEP_KEY && !sm->set.key_beep) {
+ 			break;
+ 		}

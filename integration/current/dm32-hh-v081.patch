@@ -1,0 +1,88 @@
+diff --git a/core/radio/beep.c b/core/radio/beep.c
+index b7cbfae..e6264c4 100644
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -54,16 +54,16 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60
+ // the sweep's), the sweep, a short tail
+ static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
+ 
+-static const beep_seg_t p_pager1[] = { { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 } };
+-static const beep_seg_t p_pager2[] = { { 900, 200 }, { 1500, 200 }, { 900, 200 }, { 1500, 200 } };
+-static const beep_seg_t p_pager3[] = { { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 } };
+-static const beep_seg_t p_pager4[] = { { 700, 450 }, { 0, 120 }, { 1400, 450 } };
+-static const beep_seg_t p_pager5[] = { { 1400, 400 }, { 0, 100 }, { 1400, 400 } };
+-static const beep_seg_t p_pager6[] = { { 800, 100 }, { 1200, 100 }, { 1600, 100 }, { 0, 100 }, { 1600, 250 } };
+-static const beep_seg_t p_pager7[] = { { 1600, 100 }, { 1200, 100 }, { 800, 300 } };
+-static const beep_seg_t p_pager8[] = { { 1100, 700 } };
+-static const beep_seg_t p_pager9[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 }, { 0, 300 }, { 1000, 350 } };
+-static const beep_seg_t p_pager10[] = { { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 } };
++static const beep_seg_t p_pager1[] = { { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 250 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 250 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 } };
++static const beep_seg_t p_pager2[] = { { 900, 200 }, { 1500, 200 }, { 900, 200 }, { 1500, 200 }, { 0, 250 }, { 900, 200 }, { 1500, 200 }, { 900, 200 }, { 1500, 200 }, { 0, 250 }, { 900, 200 }, { 1500, 200 }, { 900, 200 }, { 1500, 200 } };
++static const beep_seg_t p_pager3[] = { { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 250 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 250 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 } };
++static const beep_seg_t p_pager4[] = { { 700, 450 }, { 0, 120 }, { 1400, 450 }, { 0, 250 }, { 700, 450 }, { 0, 120 }, { 1400, 450 }, { 0, 250 }, { 700, 450 }, { 0, 120 }, { 1400, 450 } };
++static const beep_seg_t p_pager5[] = { { 1400, 400 }, { 0, 100 }, { 1400, 400 }, { 0, 250 }, { 1400, 400 }, { 0, 100 }, { 1400, 400 }, { 0, 250 }, { 1400, 400 }, { 0, 100 }, { 1400, 400 } };
++static const beep_seg_t p_pager6[] = { { 800, 100 }, { 1200, 100 }, { 1600, 100 }, { 0, 100 }, { 1600, 250 }, { 0, 250 }, { 800, 100 }, { 1200, 100 }, { 1600, 100 }, { 0, 100 }, { 1600, 250 }, { 0, 250 }, { 800, 100 }, { 1200, 100 }, { 1600, 100 }, { 0, 100 }, { 1600, 250 } };
++static const beep_seg_t p_pager7[] = { { 1600, 100 }, { 1200, 100 }, { 800, 300 }, { 0, 250 }, { 1600, 100 }, { 1200, 100 }, { 800, 300 }, { 0, 250 }, { 1600, 100 }, { 1200, 100 }, { 800, 300 } };
++static const beep_seg_t p_pager8[] = { { 1100, 700 }, { 0, 250 }, { 1100, 700 }, { 0, 250 }, { 1100, 700 } };
++static const beep_seg_t p_pager9[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 }, { 0, 300 }, { 1000, 350 }, { 0, 250 }, { 1000, 100 }, { 0, 100 }, { 1000, 100 }, { 0, 300 }, { 1000, 350 }, { 0, 250 }, { 1000, 100 }, { 0, 100 }, { 1000, 100 }, { 0, 300 }, { 1000, 350 } };
++static const beep_seg_t p_pager10[] = { { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 0, 250 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 0, 250 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 } };
+ 
+ #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
+ static const struct {
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index afc960d..8f191ae 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1079,7 +1079,7 @@ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *d
+                  length > HH_INBOX_TEXT_MAX);
+ #if CONFIG_BEEP
+  if (!radio_tone_off(sm->set.tones_off, BEEP_MESSAGE))
+-     beep(sm, (uint8_t)(BEEP_PAGER_1 + alert));
++     beep_play((beep_t)(BEEP_PAGER_1 + (alert < 10 ? alert : 0)), 100, beep_shared_now());
+ #endif
+  changed(sm);
+ }
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+index e641291..e7996a1 100644
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -127,7 +127,7 @@ static void ui_task(void *arg)
+ 		ui_svc_boot_text(line1, line2);
+ 		// the release name when this is one (v26.11), else the commit
+ 		gfx_frame_begin();
+-		ui_draw_user_splash(board.name, "0x0800", line1, line2);
++		ui_draw_user_splash(board.name, "0x0801", line1, line2);
+ 		gfx_flush();
+ 	}
+ 	ui_app_init();
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 58d4832..d3378c5 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6336,7 +6336,7 @@ static void splash_preview_draw(void)
+ 	}
+ 	char line1[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
+ 	ui_svc_boot_text(line1, line2);
+-	ui_draw_user_splash(board.name, "0x0800", line1, line2);
++	ui_draw_user_splash(board.name, "0x0801", line1, line2);
+ }
+ 
+ static const ui_scr_def_t splash_preview_screen = {
+@@ -6836,7 +6836,7 @@ static const char *about_text(void)
+ 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
+ 	// built from; any other build: the commit alone
+ 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
+-	sb_str(&b, "HandiHam by N1EMS 0x0800\n");
++	sb_str(&b, "HandiHam by N1EMS 0x0801\n");
+ 	if (RFOUNDRY_RELEASE[0] != '\0') {
+ 		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
+ 		sb_str(&b, RFOUNDRY_RELEASE);
+@@ -7080,7 +7080,7 @@ static void bt_draw(void)
+ 			}
+ 		}
+ 	}
+-	ui_draw_splash(board.name, "0x0800", a, b);
++	ui_draw_splash(board.name, "0x0801", a, b);
+ }
+ 
+ // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

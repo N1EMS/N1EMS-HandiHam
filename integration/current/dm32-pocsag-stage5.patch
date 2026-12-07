@@ -1,0 +1,232 @@
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -12,6 +12,10 @@
+ #include "radio/tones.h"
+ #include "settings/settings.h"
+ #include "config.h"
++#if CONFIG_AIR
++#include "pocsag/pocsag_embedded.h"
++static hh_pager_t pager;
++#endif
+ #include "hal_dtmf.h"
+ #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
+ #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
+@@ -1029,8 +1033,30 @@
+ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
+ #endif
+ 
++#if CONFIG_AIR
++#ifndef HH_PAGER_CAP
++#define HH_PAGER_CAP 0u
++#endif
++#ifndef HH_PAGER_ALL
++#define HH_PAGER_ALL 1
++#endif
++static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *data, unsigned bits, bool truncated)
++{
++ radio_sm_t *sm = ctx;
++ sm->view.pager_cap = cap;
++ sm->view.pager_count++;
++ pocsag_text(data, bits, fn == 0, sm->view.pager_text, sizeof sm->view.pager_text);
++ (void)truncated;
++ beep(sm, BEEP_MESSAGE);
++ changed(sm);
++}
++#endif
+ static bool tune(radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_AIR
++ hh_pager_stop(&pager);
++ sm->view.pager_on = false;
++#endif
+ #if CONFIG_SATELLITE_TLE
+ 	if ((sm->satellite_session || (sm->satellite_pending && sm->satellite_restore_config_pending)) &&
+ 	    !satellite_same_channel(sm)) {
+@@ -1091,8 +1117,9 @@
+ 		RADIO_MODE_DMR : RADIO_MODE_FM;
+ 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
+ 	bool air = air_mode(sm->view.ch.mode);
++	bool paging = CONFIG_AIR && sm->view.ch.mode == RADIO_MODE_POCSAG;
+ #if RADIO_MDC_RX
+-	if (air) {
++	if (air || paging) {
+ 		// The FM sample copy shares the digital provider's interrupt. Release it before opening the provider.
+ 		mdc_rx_stop(sm);
+ 	}
+@@ -1130,7 +1157,7 @@
+ 		air_stop(sm);		// to DMR: the engine closes and the vocoder's memory is back before DMR starts
+ 	}
+ #endif
+-	radio_mode_t board_mode = air ? RADIO_MODE_DMR : mode;
++	radio_mode_t board_mode = (air || paging) ? RADIO_MODE_DMR : mode;
+ 	if (board_mode != sm->board_mode) {
+ 		sm->board_mode = board_mode;
+ 		board.radio->set_mode(board_mode);
+@@ -1147,14 +1174,16 @@
+ #endif
+ 	bool tuned = true;
+ 	if (!sm->view.am && !sm->view.bcast)
+-		tuned = board.radio->rx(sm->view.ch.rx_hz, air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
+-				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
++		tuned = board.radio->rx(sm->view.ch.rx_hz, (air || paging) ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
++				(paging || mode != RADIO_MODE_FM) ? &no_tone : &sm->view.ch.rx_tone);
+ 	if (mode == RADIO_MODE_DMR) {
+ 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
+ 	}
+ #if CONFIG_AIR
+ 	if (air) {
+ 		air_begin(sm);
++	} else if (paging && tuned && !sm->standby && !sm->view.am && !sm->view.bcast) {
++		sm->view.pager_on = hh_pager_start(&pager, board.baseband, 1200, 0, HH_PAGER_CAP, HH_PAGER_ALL, pager_message, sm);
+ 	}
+ #endif
+ 	if (sm->activity_reset) {
+@@ -6355,6 +6384,7 @@
+ 
+ static bool aprs_can_start(const radio_sm_t *sm)
+ {
++	if (sm->view.ch.mode == RADIO_MODE_POCSAG) return false;
+ #if CONFIG_TONE_SCAN
+ 	if (tone_scan_active(sm))
+ 		return false;
+@@ -7453,6 +7483,8 @@
+ // transmission, and the transmitter goes off. Called from dmr_end, so every path that takes the modem stops them too
+ static void air_stop(radio_sm_t *sm)
+ {
++	hh_pager_stop(&pager);
++	sm->view.pager_on = false;
+ 	sm->air_permit_ms = 0;
+ #if CONFIG_P25
+ 	radio_p25_end();
+@@ -10579,6 +10611,21 @@
+ 
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
++#if CONFIG_AIR
++ if (sm->view.ch.mode == RADIO_MODE_POCSAG) {
++  switch (req->type) {
++  case RREQ_MODE: case RREQ_PTT: case RREQ_VFO_SET: case RREQ_VFO_STEP:
++  case RREQ_VOLUME: case RREQ_VOLUME_OVERRIDE: case RREQ_VOLUME_HOLD:
++  case RREQ_BEEP: case RREQ_POWER_OFF: case RREQ_STANDBY:
++  case RREQ_VFO: case RREQ_ZONE: case RREQ_ZONE_POS: case RREQ_CH_STEP:
++   break;
++  default: return;
++  }
++  if (req->type == RREQ_STANDBY || req->type == RREQ_POWER_OFF) {
++   hh_pager_stop(&pager); sm->view.pager_on = false;
++  }
++ }
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (req->type == RREQ_MONITOR_SCAN) {
+ 		monitor_command(sm, req->arg, now_ms);
+@@ -11147,7 +11194,8 @@
+ 		if (busy || sm->view.ch.kind != CODEPLUG_KIND_NONE ||
+ 				(req->arg != RADIO_MODE_FM && req->arg != RADIO_MODE_DMR && req->arg != RADIO_MODE_P25 &&
+ 				 req->arg != RADIO_MODE_NXDN && req->arg != RADIO_MODE_YSF && req->arg != RADIO_MODE_M17 &&
+-				 req->arg != RADIO_MODE_DSTAR) ||
++				 req->arg != RADIO_MODE_DSTAR && req->arg != RADIO_MODE_POCSAG) ||
++				(req->arg == RADIO_MODE_POCSAG && (!CONFIG_AIR || !sm->view.vfo || !board.baseband || radio_listen_band(sm->view.ch.rx_hz) || sm->ptt || sm->view.scan || dual_running(sm))) ||
+ 				(req->arg == sm->view.ch.mode && req->arg2 == VFO_VARIANT_DEFAULT) ||
+ 				(req->arg == RADIO_MODE_FM && !(sm->view.vfo ? CONFIG_VFO_FM : CONFIG_FM)) ||
+ 				(req->arg == RADIO_MODE_DMR && (radio_listen_band(sm->view.ch.rx_hz) ||
+@@ -11285,6 +11333,9 @@
+ 		break;
+ 	case RREQ_STANDBY:
+ 		standby_set(sm, req->arg != 0);
++#if CONFIG_AIR
++		if (!sm->standby && sm->view.ch.mode == RADIO_MODE_POCSAG) tune(sm, now_ms);
++#endif
+ 		break;
+ 	case RREQ_RELOAD:
+ #if CONFIG_POSITION
+@@ -12000,6 +12051,10 @@
+ #endif
+ #endif
+ #if CONFIG_AIR
++	if (sm->view.ch.mode == RADIO_MODE_POCSAG) {
++		outputs(sm);
++		return;
++	}
+ 	if (air_running() || air_mode(sm->view.ch.mode)) {
+ 		air_poll_tx(sm, now_ms);
+ 		outputs(sm);
+@@ -12229,6 +12284,8 @@
+ #endif
+ #endif
+ #if CONFIG_AIR
++	if (pager.active && !sm->standby && !sm->power_off_req)
++		hh_pager_poll(&pager);
+ 	if (air_running()) {
+ 		air_permit_poll(sm, now_ms);
+ 		air_tick(sm, now_ms);
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -596,6 +596,11 @@
+ #if CONFIG_DMR_TRUNK
+ 	radio_t3_brief_t t3;
+ #endif
++#if CONFIG_AIR
++ bool pager_on;
++ uint32_t pager_cap, pager_count;
++ char pager_text[64];
++#endif
+ } radio_view_t;
+ 
+ // The frequency actually used for channel transmit. The VFO and codeplug keep their programmed split.
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1983,6 +1983,9 @@
+ 			break;
+ 		}
+ 		static const struct { uint8_t mode, variant; uint32_t feature; } modes[] = {
++#if CONFIG_AIR
++			{ RADIO_MODE_POCSAG, 0, 0 },
++#endif
+ #if CONFIG_AM_RX
+ 			{ RADIO_MODE_FM, VFO_VARIANT_AM, 0 },
+ #endif
+@@ -1999,7 +2002,7 @@
+ 		};
+ 		uint32_t features = ui_svc_features();
+ 		unsigned count = sizeof modes / sizeof modes[0];
+-		unsigned current = CONFIG_AM_RX ? 1 : 0;	// plain FM if the current mode is absent
++		unsigned current = (CONFIG_AM_RX ? 1 : 0) + (CONFIG_AIR ? 1 : 0);	// plain FM if the current mode is absent
+ 		uint8_t variant = ui_vfo_variant(view);
+ 		for (unsigned i = 0; i < count; i++)
+ 			if (modes[i].mode == view->ch.mode && modes[i].variant == variant)
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -118,6 +118,7 @@
+ // A channel mode's name as the screens show it (radio_mode_t). A name, never translated
+ static inline const char *ui_mode_name(uint8_t mode)
+ {
++	if (mode == RADIO_MODE_POCSAG) return "POCSAG";
+ 	if (mode == RADIO_MODE_YSF)
+ 		return "YSF";
+ 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3157,6 +3157,22 @@
+ 
+ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ {
++#if CONFIG_AIR
++ if (v->ch.mode == RADIO_MODE_POCSAG) {
++  const font_t *f = ui_layout.small;
++  char buf[64], fit[64]; sbuf_t b;
++  sb_init(&b, buf, sizeof buf);
++  sb_str(&b, v->pager_on ? "Pager RX " : "Pager OFF ");
++  if (v->pager_count) sb_u32(&b, v->pager_cap, 1);
++  gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
++  gfx_text(f, 0, ui_layout.activity_y, fit, ui_col.fg);
++  if (ui_layout.activity_h >= 2 * f->h) {
++   gfx_text_fit(f, v->pager_text, gfx_width(), fit, sizeof fit);
++   gfx_text(f, 0, ui_layout.activity_y + f->h, fit, ui_col.fg);
++  }
++  return;
++ }
++#endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *big = L->medium, *sm = L->small;
+ 	int w = gfx_width();

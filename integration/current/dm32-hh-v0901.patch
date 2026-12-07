@@ -1,0 +1,75 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 8f191ae..d260ac8 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -12021,11 +12021,24 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ 			    (hh_pending != BEEP_HH_TARGET || level >= 3)) {
+ 				if (hh_pending == BEEP_HH_STATUS) hh_speak_mode(sm);
+ 				else if (hh_pending == BEEP_HH_ZONE) beep_speech(sm->view.zone_name,20);
+-                else if (hh_pending == BEEP_HH_CHANNEL) beep_speech(sm->view.ch.name,15);
++                else if (hh_pending == BEEP_HH_CHANNEL) {
++                    char digits[6]; unsigned n=sm->view.channel_number, i=sizeof digits-1;
++                    digits[i]=0;
++                    do { digits[--i]=(char)('0'+n%10); n/=10; } while(n && i);
++                    beep_speech(digits+i,15);
++                }
++#if CONFIG_DMR
++                else if (hh_pending == BEEP_HH_TARGET) {
++                    char digits[11]; uint32_t n=sm->view.dmr.target_id; unsigned i=sizeof digits-1;
++                    digits[i]=0;
++                    do { digits[--i]=(char)('0'+n%10); n/=10; } while(n && i);
++                    beep_speech(digits+i,19);
++                }
++#endif
+                 else if (hh_pending == BEEP_HH_FREQ) {
+                     char f[12]; uint32_t hz=sm->view.ch.rx_hz;
+                     for(unsigned j=0;j<9;j++){unsigned k=8-j; f[k+(k>=3)]=(char)('0'+hz%10);hz/=10;}
+-                    f[3]='.';f[10]=0;beep_speech(f,16);
++                    f[3]='.';f[10]=0; unsigned start=0; while(start<2 && f[start]=='0') start++; beep_speech(f+start,16);
+                 }
+                 else beep_play(hh_pending, 75, false);
+ 			}
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+index e7996a1..e32820c 100644
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -127,7 +127,7 @@ static void ui_task(void *arg)
+ 		ui_svc_boot_text(line1, line2);
+ 		// the release name when this is one (v26.11), else the commit
+ 		gfx_frame_begin();
+-		ui_draw_user_splash(board.name, "0x0801", line1, line2);
++		ui_draw_user_splash(board.name, "0x0901", line1, line2);
+ 		gfx_flush();
+ 	}
+ 	ui_app_init();
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index c06a01c..fd0d26f 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6336,7 +6336,7 @@ static void splash_preview_draw(void)
+ 	}
+ 	char line1[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
+ 	ui_svc_boot_text(line1, line2);
+-	ui_draw_user_splash(board.name, "0x0801", line1, line2);
++	ui_draw_user_splash(board.name, "0x0901", line1, line2);
+ }
+ 
+ static const ui_scr_def_t splash_preview_screen = {
+@@ -6836,7 +6836,7 @@ static const char *about_text(void)
+ 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
+ 	// built from; any other build: the commit alone
+ 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
+-	sb_str(&b, "HandiHam by N1EMS 0x0801\n");
++	sb_str(&b, "HandiHam by N1EMS 0x0901\n");
+ 	if (RFOUNDRY_RELEASE[0] != '\0') {
+ 		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
+ 		sb_str(&b, RFOUNDRY_RELEASE);
+@@ -7080,7 +7080,7 @@ static void bt_draw(void)
+ 			}
+ 		}
+ 	}
+-	ui_draw_splash(board.name, "0x0801", a, b);
++	ui_draw_splash(board.name, "0x0901", a, b);
+ }
+ 
+ // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

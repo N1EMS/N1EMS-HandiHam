@@ -1,0 +1,227 @@
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -405,8 +405,9 @@
+ 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
+ }
+ 
+-// settings_t.sound_flags (bits 2..3 reserved, 0)
+-#define SETTINGS_HH_SPEECH 0x02u
++// settings_t.sound_flags (bit 3 reserved, 0)
++#define SETTINGS_HH_SPEECH 0x06u
++#define SETTINGS_HH_SPEECH_SHIFT 1u
+ #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
+ #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
+ #define SETTINGS_TONES_OFF_MASK		0xF0u
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -177,7 +177,7 @@
+ 	switch (id) {
+ 	case UI_SET_VOICE_PROMPTS:
+ 		settings_read(&st);
+-		return (st.sound_flags & SETTINGS_HH_SPEECH) != 0;
++		return (st.sound_flags & SETTINGS_HH_SPEECH) >> SETTINGS_HH_SPEECH_SHIFT;
+ 	case UI_SET_KEY_TONES:
+ 	case UI_SET_TONE_VOLUME:
+ 	case UI_SET_TOT_S:
+@@ -515,7 +515,8 @@
+ 	switch (id) {
+ 	case UI_SET_VOICE_PROMPTS:
+ 		st = settings_begin();
+-		st->sound_flags = (uint8_t)(value ? st->sound_flags | SETTINGS_HH_SPEECH : st->sound_flags & ~SETTINGS_HH_SPEECH);
++		if (value < 0 || value > 3) { settings_end(hal_millis()); return false; }
++		st->sound_flags = (uint8_t)((st->sound_flags & ~SETTINGS_HH_SPEECH) | ((unsigned)value << SETTINGS_HH_SPEECH_SHIFT));
+ 		settings_end(hal_millis());
+ 		return true;
+ 	case UI_SET_KEY_TONES:
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9186,7 +9186,7 @@
+ 	TOGGLE(TRN(SET_LABEL_TX_DENIED_TONE, "TX denied tone"), "refused", UI_SET_TX_DENY_TONE),
+ 	TOGGLE(TRN(SET_LABEL_SCAN_STOP_TONE, "Scan stop tone"), NULL, UI_SET_SCAN_TONE),
+ 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
+-	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
++	NUMBER(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech verbosity", UI_SET_VOICE_PROMPTS, 0, 3, 1, NULL),
+ 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message / alert tones"), NULL, UI_SET_MESSAGE_TONE),
+ #if CONFIG_VIBRATE
+ 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
+@@ -9661,6 +9661,11 @@
+ 
+ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len)
+ {
++	if (s->id == UI_SET_VOICE_PROMPTS) {
++		static const char *const names[] = { "Off", "Essential", "Standard", "Full" };
++		str_copy(out, len, names[(unsigned)v < 4 ? v : 0]);
++		return;
++	}
+ 	sbuf_t b;
+ 	sb_init(&b, out, len);
+ 	switch (s->type) {
+@@ -9857,7 +9862,7 @@
+ 	if (ui_svc_setting_set(s->id, v)) {
+ 		ui_apply_setting(s->id, v);	// the ones the UI acts on itself
+ 		ui_svc_apply(s->id, v);		// and the ones other packages do
+-		if (s->id == UI_SET_VOICE_PROMPTS && v) ui_svc_beep(UI_BEEP_HH_STATUS);
++		if (s->id == UI_SET_VOICE_PROMPTS) ui_svc_beep(UI_BEEP_HH_OFF + v);
+ 	} else {
+ 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+ 	}
+@@ -9881,6 +9886,7 @@
+ 	}
+ #endif
+ 	int32_t v = ui_svc_setting_get(s->id);
++	if (s->id == UI_SET_VOICE_PROMPTS) { set_store(s, (v + 1) & 3); return; }
+ 	switch (s->type) {
+ 	case ST_TOGGLE:
+ 		set_store(s, !v);
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -229,7 +229,7 @@
+ #endif
+ 
+ // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
+-typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_HH_STATUS } ui_beep_t;
++typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT, UI_BEEP_HH_STATUS, UI_BEEP_HH_OFF, UI_BEEP_HH_ESSENTIAL, UI_BEEP_HH_STANDARD, UI_BEEP_HH_FULL } ui_beep_t;
+ void ui_svc_beep(uint8_t beep);
+ // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
+ // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -603,6 +603,8 @@
+ 	static const uint8_t map[] = {
+ 		[UI_BEEP_KEY] = BEEP_KEY, [UI_BEEP_ERROR] = BEEP_ERROR, [UI_BEEP_MESSAGE] = BEEP_MESSAGE,
+ 		[UI_BEEP_BATTERY_LOW] = BEEP_BATTERY_LOW, [UI_BEEP_CALL_ALERT] = BEEP_CALL_ALERT, [UI_BEEP_HH_STATUS] = BEEP_HH_STATUS,
++		[UI_BEEP_HH_OFF] = BEEP_HH_OFF, [UI_BEEP_HH_ESSENTIAL] = BEEP_HH_ESSENTIAL,
++		[UI_BEEP_HH_STANDARD] = BEEP_HH_STANDARD, [UI_BEEP_HH_FULL] = BEEP_HH_FULL,
+ 	};
+ 	radio_req_beep(beep < sizeof map ? map[beep] : BEEP_KEY);
+ }
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -45,6 +45,17 @@
+ 	BEEP_HH_POCSAG,
+ 	BEEP_HH_READY,
+ 	BEEP_HH_PAGE,
++	BEEP_HH_OFF,
++	BEEP_HH_ESSENTIAL,
++	BEEP_HH_STANDARD,
++	BEEP_HH_FULL,
++	BEEP_HH_VFOA,
++	BEEP_HH_VFOB,
++	BEEP_HH_CHANNEL,
++	BEEP_HH_FREQ,
++	BEEP_HH_POWER,
++	BEEP_HH_SQUELCH,
++	BEEP_HH_TARGET,
+ 	BEEP_HH_STATUS,
+ 	BEEP_COUNT
+ } beep_t;
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -429,7 +429,7 @@
+ 	if (seq != cb_seq) {
+ 		cb_seq = seq;
+ 		cb_pattern = req_pattern;
+-		if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_PAGE) {
++		if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_TARGET) {
+ 			hh_pos = 0; cb_active = true;
+ 		} else {
+ 		const beep_seg_t *segs;
+@@ -466,7 +466,7 @@
+ 	}
+ 	cb_idle = 0;
+ 	stats.blocks++;
+-	if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_PAGE) {
++	if (cb_pattern >= BEEP_HH_FM && cb_pattern <= BEEP_HH_TARGET) {
+ 		unsigned clip = cb_pattern - BEEP_HH_FM;
+ 		for (unsigned i=0; i<AUDIO_BLOCK_SAMPLES; i++) {
+ 			if (hh_pos >= hh_clips[clip].bytes * 2u) { cb_active=false; break; }
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11269,8 +11269,7 @@
+ 		set_temporary(sm);
+ 		tune(sm, now_ms);	// the call stack starts or stops with the mode
+ #if CONFIG_BEEP
+-		settings_read(&st_copy);
+-		if (st_copy.sound_flags & SETTINGS_HH_SPEECH) hh_speak_mode(sm);
++		/* Automatic announcements are deferred to the idle poll. */
+ #endif
+ 		break;
+ 	case RREQ_DMR_HEAR_ALL:
+@@ -11402,6 +11401,11 @@
+ #endif
+ 	case RREQ_BEEP:
+ #if CONFIG_BEEP
++		if (req->arg >= BEEP_HH_OFF && req->arg <= BEEP_HH_TARGET) {
++			if (!sm->ptt && !sm->hotspot && !sm->standby && sm->view.state == RS_IDLE && !voice_streaming())
++				beep_play((beep_t)req->arg, 75, false);
++			break;
++		}
+ 		if (req->arg == BEEP_HH_STATUS) {
+ 			hh_speak_mode(sm);
+ 			break;
+@@ -11932,6 +11936,44 @@
+ 		beep(sm, b);
+ 	}
+ 	beep_service(shared, now_ms);
++	/* Coalesce changes while tuning; do not announce scan/dual-watch hops. */
++	static uint32_t hh_hz, hh_changed_at;
++#if CONFIG_DMR
++	static uint32_t hh_target;
++#endif
++	static uint16_t hh_channel;
++	static uint8_t hh_mode, hh_vfo, hh_power, hh_sq;
++	static bool hh_valid;
++	static beep_t hh_pending;
++	if (!sm->view.scan && !dual_running(sm) && !sm->hotspot && !sm->standby) {
++		uint8_t vfo = sm->view.vfo ? sm->view.vfo_index + 1 : 0;
++		beep_t event = BEEP_NONE;
++		if (!hh_valid || hh_mode != sm->view.ch.mode) event = BEEP_HH_STATUS;
++		else if (hh_vfo != vfo) event = vfo == 1 ? BEEP_HH_VFOA : vfo == 2 ? BEEP_HH_VFOB : BEEP_HH_CHANNEL;
++		else if (hh_channel != sm->view.channel_number) event = BEEP_HH_CHANNEL;
++		else if (hh_hz != sm->view.ch.rx_hz) event = BEEP_HH_FREQ;
++		else if (hh_power != sm->view.power) event = BEEP_HH_POWER;
++		else if (hh_sq != sm->view.squelch) event = BEEP_HH_SQUELCH;
++#if CONFIG_DMR
++		else if (sm->view.ch.mode == RADIO_MODE_DMR && hh_target != sm->view.dmr.target_id) event = BEEP_HH_TARGET;
++		hh_target = sm->view.dmr.target_id;
++#endif
++		hh_valid = true; hh_mode = sm->view.ch.mode; hh_vfo = vfo;
++		hh_channel = sm->view.channel_number; hh_hz = sm->view.ch.rx_hz;
++		hh_power = sm->view.power; hh_sq = sm->view.squelch;
++		if (event != BEEP_NONE) { hh_pending = event; hh_changed_at = now_ms; }
++		if (hh_pending != BEEP_NONE && now_ms - hh_changed_at >= 250u && !sm->ptt &&
++		    sm->view.state == RS_IDLE && !shared && !beep_busy()) {
++			settings_read(&st_copy);
++			unsigned level = (st_copy.sound_flags & SETTINGS_HH_SPEECH) >> SETTINGS_HH_SPEECH_SHIFT;
++			if (level && ((hh_pending != BEEP_HH_POWER && hh_pending != BEEP_HH_SQUELCH) || level >= 2) &&
++			    (hh_pending != BEEP_HH_TARGET || level >= 3)) {
++				if (hh_pending == BEEP_HH_STATUS) hh_speak_mode(sm);
++				else beep_play(hh_pending, 75, false);
++			}
++			hh_pending = BEEP_NONE;
++		}
++	} else { hh_valid = false; hh_pending = BEEP_NONE; }
+ #endif
+ #if CONFIG_VIBRATE
+ 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1258,6 +1258,7 @@
+ 	}
+ 	if (ev->gesture == GESTURE_LONG) {
+ 		if (ev->action == ACT_SELECT) {
++			if (ui_st.large_text && !ui_st.entry) { ui_push(SCR_RECENT, 0); return true; }
+ 			if (!has_quick_key)
+ 				ui_push(SCR_QUICK, 0);	// few-key boards: long SELECT is QUICK
+ 			else
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -4259,7 +4259,7 @@
+ 	}
+ #if CONFIG_DMR
+ 	ui_st_dmr_off = s->dmr_off;
+-	if (v->state == RS_RX && v->ch.mode == RADIO_MODE_DMR && v->dmr.active && !v->hotspot &&
++	if (!s->large_text && v->state == RS_RX && v->ch.mode == RADIO_MODE_DMR && v->dmr.active && !v->hotspot &&
+ 	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
+ 		draw_dmr_call(v, s);
+ 		ui_draw_banner(s);

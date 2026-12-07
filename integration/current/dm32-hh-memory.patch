@@ -1,0 +1,32 @@
+--- a/boards/dm32/memory.ld
++++ b/boards/dm32/memory.ld
+@@ -37,6 +37,8 @@
+ 	.ui_recent (NOLOAD) : { *(.ui_recent) } > DMR_REPLAY
+ 	.ysf_wiresx (NOLOAD) : { *(.ysf_wiresx) } > DMR_REPLAY
+ 	.ui_zone_work (NOLOAD) : { *(.ui_zone_work) } > DMR_REPLAY
++	.hh_pager (NOLOAD) : { . = ALIGN(4); KEEP(*(.hh_pager)) . = ALIGN(4); } > DMR_REPLAY
++	ASSERT(SIZEOF(.hh_pager) <= 5120, "HandyHam pager budget exceeded")
+ 	ASSERT(ORIGIN(DMR_REPLAY) >= __codec_tab_hi, "replay RAM overlaps the codec tables")
+ 	ASSERT(ORIGIN(DMR_REPLAY) + LENGTH(DMR_REPLAY) <= 0x18007EF0, "replay RAM overlaps the crash area")
+ }
+--- a/core/pocsag/pocsag_inbox.c
++++ b/core/pocsag/pocsag_inbox.c
+@@ -1,7 +1,7 @@
+ #include "pocsag_inbox.h"
+ #include <string.h>
+ 
+-static hh_page_t inbox[HH_INBOX_SIZE];
++static hh_page_t inbox[HH_INBOX_SIZE] __attribute__((section(".hh_pager"), aligned(4)));
+ static uint16_t count;
+ static uint32_t serial;
+ static void (*lock_fn)(void);
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -460,6 +460,7 @@
+ {
+ #if CONFIG_AIR
+     hh_inbox_set_lock(pager_lock, pager_unlock);
++	hh_inbox_clear();
+ #endif
+ #if CONFIG_APRS
+ 	aprs_set_lock(copy_lock, copy_unlock);

@@ -1,0 +1,301 @@
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -31,6 +31,11 @@
+ #endif
+ #include "dmr/dmrDataService.h"
+ #include "config.h"
++
++#if CONFIG_AIR
++#include "pocsag/pocsag_inbox.h"
++#endif
++
+ #include "hal_time.h"
+ #include "radio/tones.h"
+ #include "radio/mic_gain.h"
+@@ -770,7 +775,25 @@
+ 
+ // ======================= Messages =======================
+ 
+-#define MSG_APRS_ARG	0x8000u
++#define MSG_APRS_ARG    0x8000u
++
++#define MSG_PAGER_ARG   0x2000u
++
++#if CONFIG_AIR
++static hh_page_t pager_ui_message;
++static uint32_t pager_open_id;
++static char pager_body_buffer[224];
++#endif
++
++static uint16_t pager_count(void)
++{
++#if CONFIG_AIR
++    return hh_inbox_count();
++#else
++    return 0;
++#endif
++}
++
+ #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
+ #define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
+ _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
+@@ -788,7 +811,7 @@
+ 
+ static uint16_t msgs_count(void)
+ {
+-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
++	return pager_count() + ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+ }
+ 
+ // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
+@@ -822,6 +845,35 @@
+ 
+ static void msgs_item(uint16_t i, ui_item_t *it)
+ {
++
++#if CONFIG_AIR
++    uint16_t np = pager_count();
++
++    if (i < np) {
++        if (!hh_inbox_get(i, &pager_ui_message))
++            return;
++
++        sbuf_t b;
++        sb_init(&b, it->label, sizeof it->label);
++        sb_str(&b, "P: ");
++        sb_u32(&b, pager_ui_message.cap, 1);
++        sb_str(&b, ": ");
++        sb_str(&b, pager_ui_message.text);
++
++        ui_sb_age(it->value, sizeof it->value,
++                  ui_st.now_ms - pager_ui_message.received_ms);
++
++        it->flags |= UI_ITEM_PREVIEW;
++
++        if (pager_ui_message.unread)
++            it->flags |= UI_ITEM_WARN;
++
++        return;
++    }
++
++    i -= np;
++#endif
++
+ 	uint16_t dmr_count = ui_svc_msg_count();
+ 	uint16_t aprs_count = ui_svc_aprs_msg_count();
+ 	if (aprs_new_available() && i == dmr_count + aprs_count) {
+@@ -868,6 +920,21 @@
+ 
+ static void msgs_select(uint16_t i, bool hold)
+ {
++
++#if CONFIG_AIR
++    uint16_t np = pager_count();
++
++    if (i < np) {
++        if (hh_inbox_get(i, &pager_ui_message)) {
++            pager_open_id = pager_ui_message.id;
++            ui_push(SCR_MESSAGE, MSG_PAGER_ARG);
++        }
++        return;
++    }
++
++    i -= np;
++#endif
++
+ 	(void)hold;
+ 	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+ 		ui_aprs_compose("");
+@@ -892,6 +959,18 @@
+ 
+ static void msgs_context(uint16_t i)
+ {
++
++#if CONFIG_AIR
++    uint16_t np = pager_count();
++
++    if (i < np) {
++        msgs_select(i, false);
++        return;
++    }
++
++    i -= np;
++#endif
++
+ 	bool aprs;
+ 	uint16_t index;
+ 	if (!msg_row(i, &aprs, &index))
+@@ -920,6 +999,12 @@
+ enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
+ 
+ static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
++
++static bool message_pager(void)
++{
++    return (ui_frame()->arg & MSG_PAGER_ARG) != 0;
++}
++
+ static uint16_t message_index(void) { return MSG_INDEX(ui_frame()->arg); }
+ static uint8_t message_aprs_index(void) { return (uint8_t)message_index(); }
+ 
+@@ -930,11 +1015,23 @@
+ // decided at each draw, a row would appear or go when "9m ago" became "10m ago", and OK on Call could land on Delete
+ static uint8_t msg_action(uint16_t i)
+ {
++
++    if (message_pager())
++        return i == 0 ? MV_READ : MV_DELETE;
++
+ 	return (uint8_t)(i + ((ui_frame()->arg & MSG_LONG_ARG) ? MV_READ : MV_REPLY_OK));
+ }
+ 
+ static void msg_enter(void)
+ {
++
++#if CONFIG_AIR
++    if (message_pager()) {
++        hh_inbox_read(pager_open_id);
++        return;
++    }
++#endif
++
+ 	if (message_aprs()) {
+ 		aprs_msg_t m;
+ 		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
+@@ -951,7 +1048,15 @@
+ 		ui_frame()->arg |= MSG_LONG_ARG;
+ }
+ 
+-static uint16_t msg_count(void) { return (uint16_t)(MV_COUNT - msg_action(0)); }
++
++static uint16_t msg_count(void)
++{
++    if (message_pager())
++        return 2;
++
++    return (uint16_t)(MV_COUNT - msg_action(0));
++}
++
+ 
+ static void msg_item(uint16_t i, ui_item_t *it)
+ {
+@@ -968,6 +1073,23 @@
+ 
+ static void msg_select(uint16_t i, bool hold)
+ {
++
++#if CONFIG_AIR
++    if (message_pager()) {
++        if (i == 0) {
++            ui_push(SCR_MESSAGE_READ, ui_frame()->arg);
++        } else if (i == 1) {
++            if (hh_inbox_delete(pager_open_id)) {
++                ui_pop();
++                ui_toast("Page deleted");
++            } else {
++                ui_toast("Page unavailable");
++            }
++        }
++        return;
++    }
++#endif
++
+ 	(void)hold;
+ 	uint8_t a = msg_action(i);
+ 	if (a == MV_READ) {
+@@ -1011,6 +1133,10 @@
+ 
+ static bool msg_target(uint16_t i, ui_target_t *t)
+ {
++
++    if (message_pager())
++        return false;
++
+ 	(void)i;
+ 	if (message_aprs())
+ 		return false;
+@@ -1020,6 +1146,10 @@
+ 
+ static void msg_context(uint16_t i)
+ {
++
++    if (message_pager())
++        return;
++
+ 	(void)i;
+ 	if (message_aprs()) {
+ 		aprs_msg_t m;
+@@ -1034,6 +1164,10 @@
+ 
+ static const char *msg_title(void)
+ {
++
++    if (message_pager())
++        return "POCSAG";
++
+ 	static char t[24];
+ 	sbuf_t b;
+ 	sb_init(&b, t, sizeof t);
+@@ -1050,6 +1184,36 @@
+ 
+ static const char *msg_body(void)
+ {
++
++#if CONFIG_AIR
++    if (message_pager()) {
++        if (!hh_inbox_get_id(pager_open_id,
++                             &pager_ui_message))
++            return "Page unavailable";
++
++        sbuf_t b;
++        sb_init(&b, pager_body_buffer,
++                sizeof pager_body_buffer);
++
++        sb_str(&b, "CAP: ");
++        sb_u32(&b, pager_ui_message.cap, 1);
++        sb_str(&b, " F:");
++        sb_u32(&b, pager_ui_message.function, 1);
++        sb_chr(&b, '\n');
++
++        sb_age_long(&b,
++            ui_st.now_ms - pager_ui_message.received_ms);
++
++        sb_chr(&b, '\n');
++        sb_str(&b, pager_ui_message.text);
++
++        if (pager_ui_message.truncated)
++            sb_str(&b, " [Truncated]");
++
++        return pager_body_buffer;
++    }
++#endif
++
+ 	if (message_aprs()) {
+ 		aprs_msg_t m;
+ 		if (!ui_svc_aprs_msg(message_aprs_index(), &m, false))
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -27,6 +27,11 @@
+ #include "radio/scan.h"
+ #include "radio/tones.h"
+ #include "config.h"
++
++#if CONFIG_AIR
++#include "pocsag/pocsag_inbox.h"
++#endif
++
+ #if CONFIG_GPS
+ #include "position/position.h"
+ #endif
+@@ -3381,6 +3386,11 @@
+ 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
+ 		entry_cancel();
+ 	uint16_t unread = ui_svc_msg_unread();
++
++#if CONFIG_AIR
++    unread += hh_inbox_unread();
++#endif
++
+ 	aprs_view_t aprs_view;
+ 	if (ui_svc_aprs_view(&aprs_view))
+ 		unread += aprs_view.unread;

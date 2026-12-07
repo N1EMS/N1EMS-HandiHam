@@ -1,0 +1,225 @@
+diff --git a/core/radio/beep.c b/core/radio/beep.c
+index 96aaaa1..b7cbfae 100644
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -54,6 +54,17 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60
+ // the sweep's), the sweep, a short tail
+ static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
+ 
++static const beep_seg_t p_pager1[] = { { 1200, 180 }, { 0, 80 }, { 1200, 180 }, { 0, 80 }, { 1200, 180 } };
++static const beep_seg_t p_pager2[] = { { 900, 200 }, { 1500, 200 }, { 900, 200 }, { 1500, 200 } };
++static const beep_seg_t p_pager3[] = { { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 }, { 0, 60 }, { 1800, 90 } };
++static const beep_seg_t p_pager4[] = { { 700, 450 }, { 0, 120 }, { 1400, 450 } };
++static const beep_seg_t p_pager5[] = { { 1400, 400 }, { 0, 100 }, { 1400, 400 } };
++static const beep_seg_t p_pager6[] = { { 800, 100 }, { 1200, 100 }, { 1600, 100 }, { 0, 100 }, { 1600, 250 } };
++static const beep_seg_t p_pager7[] = { { 1600, 100 }, { 1200, 100 }, { 800, 300 } };
++static const beep_seg_t p_pager8[] = { { 1100, 700 } };
++static const beep_seg_t p_pager9[] = { { 1000, 100 }, { 0, 100 }, { 1000, 100 }, { 0, 300 }, { 1000, 350 } };
++static const beep_seg_t p_pager10[] = { { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 }, { 2000, 150 }, { 1000, 150 } };
++
+ #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
+ static const struct {
+ 	const beep_seg_t *segs;
+@@ -73,6 +84,16 @@ static const struct {
+ 	[BEEP_SCAN_HOLD] = PAT(p_scan_hold),
+ 	[BEEP_EMERGENCY] = PAT(p_emergency),
+ 	[BEEP_MESSAGE] = PAT(p_message),
++	[BEEP_PAGER_1] = PAT(p_pager1),
++	[BEEP_PAGER_2] = PAT(p_pager2),
++	[BEEP_PAGER_3] = PAT(p_pager3),
++	[BEEP_PAGER_4] = PAT(p_pager4),
++	[BEEP_PAGER_5] = PAT(p_pager5),
++	[BEEP_PAGER_6] = PAT(p_pager6),
++	[BEEP_PAGER_7] = PAT(p_pager7),
++	[BEEP_PAGER_8] = PAT(p_pager8),
++	[BEEP_PAGER_9] = PAT(p_pager9),
++	[BEEP_PAGER_10] = PAT(p_pager10),
+ 	[BEEP_TX_PERMIT_SHORT] = PAT(p_permit),
+ 	[BEEP_SWEEP] = PAT(p_sweep),
+ 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
+diff --git a/core/radio/beep.h b/core/radio/beep.h
+index c691a99..1f95b9d 100644
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -59,6 +59,8 @@ typedef enum {
+ 	BEEP_HH_ZONE,
+ 	BEEP_HH_SPELL,
+ 	BEEP_HH_STATUS,
++	BEEP_PAGER_1, BEEP_PAGER_2, BEEP_PAGER_3, BEEP_PAGER_4, BEEP_PAGER_5,
++	BEEP_PAGER_6, BEEP_PAGER_7, BEEP_PAGER_8, BEEP_PAGER_9, BEEP_PAGER_10,
+ 	BEEP_COUNT
+ } beep_t;
+ 
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index f35467d..afc960d 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -17,6 +17,9 @@
+ #include "pocsag/pocsag_inbox.h"
+ #include "hal_time.h"
+ static hh_pager_t pager;
++static uint32_t pager_caps[10];
++static uint8_t pager_alerts[10];
++static bool pager_all;
+ #endif
+ #include "hal_dtmf.h"
+ #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
+@@ -1055,6 +1058,12 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
+ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *data, unsigned bits, bool truncated)
+ {
+  radio_sm_t *sm = ctx;
++ unsigned alert = 0;
++ bool match = false;
++ for (unsigned i = 0; i < 10; i++) {
++     if (pager_caps[i] == cap) { match = true; alert = pager_alerts[i]; break; }
++ }
++ if (!match && !pager_all) return;
+  sm->view.pager_cap = cap;
+  sm->view.pager_count++;
+  pocsag_text(data, bits, fn == 0, sm->view.pager_text, sizeof sm->view.pager_text);
+@@ -1068,7 +1077,10 @@ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *d
+                  hal_millis(),
+                  truncated ||
+                  length > HH_INBOX_TEXT_MAX);
+- beep(sm, BEEP_MESSAGE);
++#if CONFIG_BEEP
++ if (!radio_tone_off(sm->set.tones_off, BEEP_MESSAGE))
++     beep(sm, (uint8_t)(BEEP_PAGER_1 + alert));
++#endif
+  changed(sm);
+ }
+ #endif
+@@ -1208,17 +1220,31 @@ static bool tune(radio_sm_t *sm, uint32_t now_ms)
+ 		uint32_t baud = 1200;
+ 		bool all = HH_PAGER_ALL;
+ 		bool valid = true;
++        for (unsigned i = 0; i < 10; i++) { pager_caps[i] = UINT32_MAX; pager_alerts[i] = 0; }
+ 		if (!sm->view.vfo && sm->view.ch.kind == CODEPLUG_KIND_POCSAG) {
+-			uint8_t b[CODEPLUG_TAG_HEAD_MAX + 5];
+-			valid = codeplug_tag_params(sm->view.channel_number, &sm->view.ch, b, 5) == 5;
++			uint8_t b[CODEPLUG_TAG_HEAD_MAX + 51];
++            int len = codeplug_tag_params(sm->view.channel_number, &sm->view.ch, b, 51);
++			valid = len == 5 || len == 51;
+ 			if (valid) {
+ 				cap = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+ 				all = (b[4] & 1u) != 0;
+ 				baud = (b[4] & 2u) ? 2400 : 1200;
+ 				valid = cap <= 2097151u && b[4] <= 3;
++                if (len == 51) {
++                    pager_alerts[0] = b[5];
++                    if (b[5] > 9) valid = false;
++                    for (unsigned i = 1; i < 10; i++) {
++                        unsigned j = 6 + (i - 1) * 5;
++                        uint32_t c = (uint32_t)b[j] | ((uint32_t)b[j+1] << 8) | ((uint32_t)b[j+2] << 16) | ((uint32_t)b[j+3] << 24);
++                        if ((c > 2097151u && c != UINT32_MAX) || b[j+4] > 9) valid = false;
++                        pager_caps[i] = c; pager_alerts[i] = b[j+4];
++                    }
++                }
+ 			}
+ 		}
+-		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, baud, 0, cap, all, pager_message, sm);
++        pager_caps[0] = cap; pager_all = all;
++        // Decode all addresses; filter complete messages against the configured CAP list.
++		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, baud, 0, cap, true, pager_message, sm);
+ 	}
+ #endif
+ 	if (sm->activity_reset) {
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+index e22b688..e641291 100644
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -127,7 +127,7 @@ static void ui_task(void *arg)
+ 		ui_svc_boot_text(line1, line2);
+ 		// the release name when this is one (v26.11), else the commit
+ 		gfx_frame_begin();
+-		ui_draw_user_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
++		ui_draw_user_splash(board.name, "0x0800", line1, line2);
+ 		gfx_flush();
+ 	}
+ 	ui_app_init();
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index bd91ad2..56a11f6 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1258,6 +1258,9 @@ bool ui_home_key(const input_event_t *ev)
+ 	}
+ 	if (ev->gesture == GESTURE_LONG) {
+ 		if (ev->action == ACT_SELECT) {
++			#if CONFIG_AIR
++			if (view->ch.mode == RADIO_MODE_POCSAG && !ui_st.entry) { ui_push(SCR_MESSAGES, 0); return true; }
++#endif
+ 			if (ui_st.large_text && !ui_st.entry) { ui_push(SCR_RECENT, 0); return true; }
+ 			if (!has_quick_key)
+ 				ui_push(SCR_QUICK, 0);	// few-key boards: long SELECT is QUICK
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 9f45a39..58d4832 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -927,7 +927,8 @@ static void msgs_select(uint16_t i, bool hold)
+     if (i < np) {
+         if (hh_inbox_get(i, &pager_ui_message)) {
+             pager_open_id = pager_ui_message.id;
+-            ui_push(SCR_MESSAGE, MSG_PAGER_ARG);
++            if (hold) ui_push(SCR_MESSAGE, MSG_PAGER_ARG);
++            else { hh_inbox_read(pager_open_id); ui_push(SCR_MESSAGE_READ, MSG_PAGER_ARG); }
+         }
+         return;
+     }
+@@ -964,7 +965,7 @@ static void msgs_context(uint16_t i)
+     uint16_t np = pager_count();
+ 
+     if (i < np) {
+-        msgs_select(i, false);
++        msgs_select(i, true);
+         return;
+     }
+ 
+@@ -6335,7 +6336,7 @@ static void splash_preview_draw(void)
+ 	}
+ 	char line1[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
+ 	ui_svc_boot_text(line1, line2);
+-	ui_draw_user_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
++	ui_draw_user_splash(board.name, "0x0800", line1, line2);
+ }
+ 
+ static const ui_scr_def_t splash_preview_screen = {
+@@ -6835,7 +6836,7 @@ static const char *about_text(void)
+ 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
+ 	// built from; any other build: the commit alone
+ 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
+-	sb_str(&b, "RadioFoundry\n");
++	sb_str(&b, "HandiHam by N1EMS 0x0800\n");
+ 	if (RFOUNDRY_RELEASE[0] != '\0') {
+ 		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
+ 		sb_str(&b, RFOUNDRY_RELEASE);
+@@ -7079,7 +7080,7 @@ static void bt_draw(void)
+ 			}
+ 		}
+ 	}
+-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
++	ui_draw_splash(board.name, "0x0800", a, b);
+ }
+ 
+ // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 234e398..ef1c83e 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1361,7 +1361,7 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
+ 	const ui_layout_t *L = &ui_layout;
+ 	gfx_clear(ui_col.bg);
+ 
+-	const char *word = "RadioFoundry";
++	const char *word = "HandiHam by N1EMS";
+ 	const font_t *wf = gfx_text_width(L->large, word) <= w - 4 ? L->large :
+ 		gfx_text_width(L->medium, word) <= w - 4 ? L->medium : L->small;
+ 	// The owner's lines (the CPS boot text): as large as fits, never dropped
+@@ -4261,7 +4261,7 @@ static void hh_pager_home(const radio_view_t *v, const ui_state_t *s)
+     else sb_str(&b, "RX only");
+     hh_home_row(L->medium, &y, buf, ui_col.fg);
+     if (v->pager_count) hh_home_row(L->small, &y, v->pager_text, ui_col.fg);
+-    ui_draw_banner(s); ui_draw_bottom(s, home_hint(v, s));
++    ui_draw_banner(s); ui_draw_bottom(s, s->locked ? home_hint(v, s) : "Hold OK: inbox");
+ }
+ #endif
+ 

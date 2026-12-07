@@ -1,0 +1,80 @@
+--- a/core/codeplug/codeplug_modes.h
++++ b/core/codeplug/codeplug_modes.h
+@@ -68,7 +68,8 @@
+ 	X(6, YSF, "YSF", CODEPLUG_RUNS_YSF)	/* YSF conventional: the radio core runs it (core/radio/radio_ysf.c) */ \
+ 	X(7, M17, "M17", CODEPLUG_RUNS_M17)	/* M17 stream mode voice: the radio core runs it (core/radio/radio_m17.c) */ \
+ 	X(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)	/* conventional NXDN, 15-bit voice scrambler */ \
+-	X(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR)	/* D-STAR DV simplex */
++	X(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR) \
++	X(11, POCSAG, "POCSAG", CONFIG_AIR)
+ 
+ // System types: the first byte of a system record
+ #define CODEPLUG_SYSTEM_TYPES(X) \
+--- a/core/hostlink/build_info.c
++++ b/core/hostlink/build_info.c
+@@ -48,6 +48,9 @@
+ #endif
+ 
+ static const char features[] =
++#if CONFIG_AIR
++	"POCSAG,"
++#endif
+ #if CONFIG_FM
+ 	"FM,"
+ #endif
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -753,6 +753,8 @@
+ 	if (!codeplug_kind_built(ch->kind)) {
+ 		return true;
+ 	}
++	if (ch->kind == CODEPLUG_KIND_POCSAG)
++		return !board.baseband || ch->mode != RADIO_MODE_POCSAG;
+ 	// An AM channel runs on its record's FM, the receiver in AM (radio_am_channel): on a receiver that does AM
+ 	if (ch->kind == CODEPLUG_KIND_AM) {
+ 		return !radio_am_capable();
+@@ -767,6 +769,14 @@
+ {
+ 	if (!codeplug_channel(number, ch)) {
+ 		return false;
++	}
++	if (ch->kind == CODEPLUG_KIND_POCSAG) {
++		ch->rx_only = true;
++		if (CONFIG_AIR && board.baseband && board_in_band(ch->rx_hz, false) && !radio_listen_band(ch->rx_hz)) {
++			ch->mode = RADIO_MODE_POCSAG;
++			ch->bw = RADIO_BW_12K5;
++		}
++		return true;
+ 	}
+ 	if (radio_apply_nfm_rx(ch))
+ 		return true;
+@@ -1194,7 +1204,19 @@
+ 	if (air) {
+ 		air_begin(sm);
+ 	} else if (paging && tuned && !sm->standby && !sm->view.am && !sm->view.bcast) {
+-		sm->view.pager_on = hh_pager_start(&pager, board.baseband, 1200, 0, HH_PAGER_CAP, HH_PAGER_ALL, pager_message, sm);
++		uint32_t cap = HH_PAGER_CAP;
++		bool all = HH_PAGER_ALL;
++		bool valid = true;
++		if (!sm->view.vfo && sm->view.ch.kind == CODEPLUG_KIND_POCSAG) {
++			uint8_t b[CODEPLUG_TAG_HEAD_MAX + 5];
++			valid = codeplug_tag_params(sm->view.channel_number, &sm->view.ch, b, 5) == 5;
++			if (valid) {
++				cap = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
++				all = b[4] == 1;
++				valid = cap <= 2097151u && b[4] <= 1;
++			}
++		}
++		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, 1200, 0, cap, all, pager_message, sm);
+ 	}
+ #endif
+ 	if (sm->activity_reset) {
+@@ -4837,7 +4859,7 @@
+ static bool scan_listens(const channel_t *ch, uint16_t number)
+ {
+ 	(void)number;
+-	if (parked(ch) || ch->kind == CODEPLUG_KIND_P25_TRUNK || ch->kind == CODEPLUG_KIND_DMR_TRUNK) {
++	if (ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG || parked(ch) || ch->kind == CODEPLUG_KIND_P25_TRUNK || ch->kind == CODEPLUG_KIND_DMR_TRUNK) {
+ 		return false;
+ 	}
+ #if CONFIG_NXDN

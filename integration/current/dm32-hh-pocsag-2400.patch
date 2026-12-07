@@ -1,0 +1,26 @@
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1205,6 +1205,7 @@
+ 		air_begin(sm);
+ 	} else if (paging && tuned && !sm->standby && !sm->view.am && !sm->view.bcast) {
+ 		uint32_t cap = HH_PAGER_CAP;
++		uint32_t baud = 1200;
+ 		bool all = HH_PAGER_ALL;
+ 		bool valid = true;
+ 		if (!sm->view.vfo && sm->view.ch.kind == CODEPLUG_KIND_POCSAG) {
+@@ -1212,11 +1213,12 @@
+ 			valid = codeplug_tag_params(sm->view.channel_number, &sm->view.ch, b, 5) == 5;
+ 			if (valid) {
+ 				cap = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+-				all = b[4] == 1;
+-				valid = cap <= 2097151u && b[4] <= 1;
++				all = (b[4] & 1u) != 0;
++				baud = (b[4] & 2u) ? 2400 : 1200;
++				valid = cap <= 2097151u && b[4] <= 3;
+ 			}
+ 		}
+-		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, 1200, 0, cap, all, pager_message, sm);
++		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, baud, 0, cap, all, pager_message, sm);
+ 	}
+ #endif
+ 	if (sm->activity_reset) {

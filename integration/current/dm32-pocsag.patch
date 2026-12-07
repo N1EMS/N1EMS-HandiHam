@@ -1,0 +1,223 @@
+diff --git a/core/pocsag/pocsag.c b/core/pocsag/pocsag.c
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag.c
+@@ -0,0 +1,43 @@
++#include "pocsag.h"
++#include <string.h>
++#define SYNC UINT32_C(0x7cd215d8)
++#define IDLE UINT32_C(0x7a89c197)
++static unsigned syndrome(uint32_t w){
++ uint32_t v=w>>1; unsigned p=0;
++ for(unsigned i=0;i<32;i++) p^=(w>>i)&1u;
++ for(int i=30;i>=10;i--) if(v&(UINT32_C(1)<<i)) v^=UINT32_C(0x769)<<(i-10);
++ return (unsigned)(v<<1)|p;
++}
++int pocsag_correct(uint32_t *w){
++ unsigned s=syndrome(*w); if(!s)return 0;
++ unsigned a[32];
++ for(unsigned i=0;i<32;i++){a[i]=syndrome(UINT32_C(1)<<i);if(a[i]==s){*w^=UINT32_C(1)<<i;return 1;}}
++ for(unsigned i=0;i<32;i++)for(unsigned j=i+1;j<32;j++)if((a[i]^a[j])==s){*w^=(UINT32_C(1)<<i)|(UINT32_C(1)<<j);return 2;}
++ return -1;
++}
++static void finish(pocsag_t *d,bool bad){
++ if(d->active && d->cb)d->cb(d->ctx,d->cap,d->function,d->data,d->bits,bad||d->truncated);
++ d->active=false;d->bits=0;d->truncated=false;
++}
++void pocsag_init(pocsag_t *d,uint32_t cap,bool all,pocsag_cb cb,void *ctx){memset(d,0,sizeof *d);d->filter=cap;d->all=all;d->cb=cb;d->ctx=ctx;}
++void pocsag_gap(pocsag_t *d){finish(d,true);d->locked=false;d->count=0;d->shift=0;}
++void pocsag_bit(pocsag_t *d,unsigned b){
++ d->shift=(d->shift<<1)|(b&1u);
++ if(!d->locked){if(d->shift==SYNC||d->shift==~SYNC){d->locked=true;d->inverted=d->shift!=SYNC;d->count=0;d->slot=0;d->syncs++;}return;}
++ if(++d->count!=32)return;
++ d->count=0;uint32_t w=d->inverted?~d->shift:d->shift;
++ if(d->slot==16){if(w==SYNC){d->slot=0;d->syncs++;}else{d->rejected++;pocsag_gap(d);}return;}
++ unsigned slot=d->slot++;int n=pocsag_correct(&w);
++ if(n<0){d->rejected++;finish(d,true);return;}d->corrected+=(unsigned)n;
++ if(w==IDLE){finish(d,false);return;}
++ if(!(w>>31)){finish(d,false);d->cap=((w>>13)&0x3ffffu)*8u+slot/2;d->function=(w>>11)&3u;d->active=d->all||d->cap==d->filter;memset(d->data,0,sizeof d->data);return;}
++ if(!d->active)return;
++ for(int i=30;i>=11;i--){if(d->bits==POCSAG_MAX_BITS){d->truncated=true;break;}unsigned k=d->bits++;d->data[k/8]|=((w>>i)&1u)<<(7-k%8);}
++}
++unsigned pocsag_text(const uint8_t *p,unsigned bits,bool numeric,char *out,unsigned size){
++ static const char digits[]="0123456789*U -)(";unsigned n=0,width=numeric?4:7;
++ if(!size)return 0;
++ for(unsigned i=0;i+width<=bits&&n+1<size;i+=width){unsigned c=0;for(unsigned j=0;j<width;j++)c|=((p[(i+j)/8]>>(7-(i+j)%8))&1u)<<j;
++ if(!numeric&&(c==0||c==3||c==4))break;
++ out[n++]=numeric?digits[c]:(c>=32&&c<127?(char)c:'?');}out[n]=0;return n;
++}
+diff --git a/core/pocsag/pocsag.h b/core/pocsag/pocsag.h
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag.h
+@@ -0,0 +1,20 @@
++#ifndef HH_POCSAG_H
++#define HH_POCSAG_H
++#include <stdint.h>
++#include <stdbool.h>
++#define POCSAG_MAX_BITS 1120
++/* Callback receives packed message bits, first received bit in bit 7. */
++typedef void (*pocsag_cb)(void *,uint32_t,unsigned,const uint8_t *,unsigned,bool);
++typedef struct {
++ uint32_t shift, cap, filter, corrected, rejected, syncs;
++ unsigned count, slot, bits, function;
++ bool locked, inverted, active, all, truncated;
++ uint8_t data[POCSAG_MAX_BITS/8];
++ pocsag_cb cb; void *ctx;
++} pocsag_t;
++void pocsag_init(pocsag_t *,uint32_t,bool,pocsag_cb,void *);
++void pocsag_bit(pocsag_t *,unsigned);
++void pocsag_gap(pocsag_t *);
++int pocsag_correct(uint32_t *);
++unsigned pocsag_text(const uint8_t *,unsigned,bool,char *,unsigned);
++#endif
+diff --git a/core/pocsag/pocsag_embedded.c b/core/pocsag/pocsag_embedded.c
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag_embedded.c
+@@ -0,0 +1,27 @@
++#include "pocsag_embedded.h"
++#include <string.h>
++bool hh_pager_start(hh_pager_t *p,const hal_baseband_t *b,uint32_t baud,int16_t threshold,uint32_t cap,bool all,pocsag_cb cb,void *ctx){
++ if(!p || p->active || !b || b->rx_channels!=1 || b->rx_rate_hz!=8000 || !b->rx_start || !b->rx_read || !b->rx_stop || !b->rx_time_us)return false;
++ memset(p,0,sizeof *p);
++ if(!pocsag_rx_init(&p->rx,b->rx_rate_hz,baud,threshold,cap,all,cb,ctx))return false;
++ if(!b->rx_start())return false;
++ p->bb=b;p->active=true;return true;
++}
++unsigned hh_pager_poll(hh_pager_t *p){
++ if(!p || !p->active)return 0;
++ unsigned total=0;
++ for(unsigned i=0;i<4;i++){
++  uint32_t t=p->bb->rx_time_us();
++  uint16_t n=p->bb->rx_read(p->buffer,160);
++  if(!n)break;
++  int32_t delta=(int32_t)(t-p->next_us);
++  if(p->clock_valid && (delta>125 || delta< -125)){p->gaps++;pocsag_rx_gap(&p->rx);}
++  p->next_us=t+125u*n;p->clock_valid=true;
++  pocsag_rx_samples(&p->rx,p->buffer,n);total+=n;p->samples+=n;
++ }
++ return total;
++}
++void hh_pager_stop(hh_pager_t *p){
++ if(!p || !p->active)return;
++ p->active=false;p->bb->rx_stop();pocsag_rx_gap(&p->rx);p->bb=0;
++}
+diff --git a/core/pocsag/pocsag_embedded.h b/core/pocsag/pocsag_embedded.h
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag_embedded.h
+@@ -0,0 +1,17 @@
++#ifndef HH_POCSAG_EMBEDDED_H
++#define HH_POCSAG_EMBEDDED_H
++#include "hal_baseband.h"
++#include "pocsag_rx.h"
++typedef struct {
++ pocsag_rx_t rx;
++ const hal_baseband_t *bb;
++ bool active, clock_valid;
++ uint32_t next_us, gaps, samples;
++ int16_t buffer[160];
++} hh_pager_t;
++/* Zero initialize once. Caller must own exclusive radio access, stop DMR,
++ tune RF and inhibit TX before starting. All calls on same task. */
++bool hh_pager_start(hh_pager_t *,const hal_baseband_t *,uint32_t baud,int16_t threshold,uint32_t cap,bool all,pocsag_cb,void *);
++unsigned hh_pager_poll(hh_pager_t *);
++void hh_pager_stop(hh_pager_t *);
++#endif
+diff --git a/core/pocsag/pocsag_rx.c b/core/pocsag/pocsag_rx.c
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag_rx.c
+@@ -0,0 +1,18 @@
++#include "pocsag_rx.h"
++#include <string.h>
++bool pocsag_rx_init(pocsag_rx_t *r,uint32_t rate,uint32_t baud,int16_t threshold,uint32_t cap,bool all,pocsag_cb cb,void *ctx){
++ if(!r || rate>192000 || (baud!=512 && baud!=1200 && baud!=2400) || rate<3*baud || cap>2097151)return false;
++ memset(r,0,sizeof *r);r->rate=rate;r->baud=baud;r->threshold=threshold;
++ pocsag_init(&r->decoder,cap,all,cb,ctx);return true;
++}
++void pocsag_rx_samples(pocsag_rx_t *r,const int16_t *s,unsigned n){
++ for(unsigned i=0;i<n;i++){
++  bool level=s[i]>=r->threshold;
++  if(!r->seen || level!=r->level){r->phase=r->baud/2;r->seen=true;r->level=level;}
++  else r->phase+=r->baud;
++  if(r->phase>=r->rate)r->phase-=r->rate;
++  /* Emit once when the sample clock crosses the symbol midpoint. */
++  if(r->phase>=r->rate/2 && r->phase-r->rate/2<r->baud)pocsag_bit(&r->decoder,level);
++ }
++}
++void pocsag_rx_gap(pocsag_rx_t *r){pocsag_gap(&r->decoder);r->seen=false;r->phase=0;}
+diff --git a/core/pocsag/pocsag_rx.h b/core/pocsag/pocsag_rx.h
+new file mode 100644
+--- /dev/null
++++ b/core/pocsag/pocsag_rx.h
+@@ -0,0 +1,13 @@
++#ifndef HH_POCSAG_RX_H
++#define HH_POCSAG_RX_H
++#include "pocsag.h"
++typedef struct {
++ pocsag_t decoder;
++ uint32_t rate, baud, phase;
++ int16_t threshold;
++ bool seen, level;
++} pocsag_rx_t;
++bool pocsag_rx_init(pocsag_rx_t *,uint32_t rate,uint32_t baud,int16_t threshold,uint32_t cap,bool all,pocsag_cb,void *);
++void pocsag_rx_samples(pocsag_rx_t *,const int16_t *,unsigned);
++void pocsag_rx_gap(pocsag_rx_t *);
++#endif
+--- a/Makefile
++++ b/Makefile
+@@ -104,7 +104,7 @@
+ CORE_DIRS += core/aprs
+ endif
+ ifeq ($(CONFIG_AIR),y)
+-CORE_DIRS += core/air core/fec
++CORE_DIRS += core/air core/fec core/pocsag
+ endif
+ ifneq ($(filter y,$(CONFIG_AIR_AES) $(CONFIG_STARTUP_PIN)),)
+ CORE_DIRS += core/crypto
+--- a/hal/hal_radio.h
++++ b/hal/hal_radio.h
+@@ -12,7 +12,7 @@
+ // board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6, docs/spec/ysf.md 8):
+ // set_mode never gets them
+ typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF, RADIO_MODE_M17,
+-	RADIO_MODE_DSTAR } radio_mode_t;
++	RADIO_MODE_DSTAR, RADIO_MODE_POCSAG } radio_mode_t;
+ typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
+ 
+ typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1766,6 +1766,8 @@
+ 
+ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ {
++	if (sm->view.ch.mode == RADIO_MODE_POCSAG)
++		return false;
+ 	return !board_manual_fm_tx_only(hz) && key_rf(sm, hz, bw, power, tone);
+ }
+ 
+@@ -1815,6 +1817,8 @@
+ 
+ static uint8_t tx_check(const radio_sm_t *sm)
+ {
++	if (sm->view.ch.mode == RADIO_MODE_POCSAG)
++		return TXDENY_RX_ONLY;
+ #if CONFIG_MONITOR_SCAN
+ 	if (mc_session_tx_blocked(&sm->monitor_session))
+ 		return TXDENY_INHIBIT;
+
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -355,7 +355,8 @@
+ {
+ 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
+ 	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
+-	    !(mode == RADIO_MODE_M17 && CONFIG_M17) && !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR)) {
++	    !(mode == RADIO_MODE_M17 && CONFIG_M17) && !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR) &&
++	    !(mode == RADIO_MODE_POCSAG && CONFIG_AIR)) {
+ 		return false;
+ 	}
+ 	radio_req_mode(mode);

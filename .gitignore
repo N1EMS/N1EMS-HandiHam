@@ -11,3 +11,26 @@ __pycache__/
 experiments/codec/out/
 tmp/
 backups/
+
+# HandiHam public source exclusions
+# Add these patterns to the parent repository's .gitignore before committing.
+build/
+dist/
+toolchain/
+research/
+logs/
+artifacts/
+*.bin
+*.elf
+*.log
+*.sha256
+*.pyc
+__pycache__/
+*.zip
+*.tar.gz
+*.pre-*
+*.codeplug
+*.rdt
+*.pem
+*.key
+.env

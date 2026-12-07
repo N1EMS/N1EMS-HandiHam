@@ -1,0 +1,115 @@
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -405,7 +405,8 @@
+ 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
+ }
+ 
+-// settings_t.sound_flags (bits 1..3 reserved, 0)
++// settings_t.sound_flags (bits 2..3 reserved, 0)
++#define SETTINGS_HH_SPEECH 0x02u
+ #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
+ #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
+ #define SETTINGS_TONES_OFF_MASK		0xF0u
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -175,6 +175,9 @@
+ 	}
+ #endif
+ 	switch (id) {
++	case UI_SET_VOICE_PROMPTS:
++		settings_read(&st);
++		return (st.sound_flags & SETTINGS_HH_SPEECH) != 0;
+ 	case UI_SET_KEY_TONES:
+ 	case UI_SET_TONE_VOLUME:
+ 	case UI_SET_TOT_S:
+@@ -510,6 +513,11 @@
+ 	}
+ #endif
+ 	switch (id) {
++	case UI_SET_VOICE_PROMPTS:
++		st = settings_begin();
++		st->sound_flags = (uint8_t)(value ? st->sound_flags | SETTINGS_HH_SPEECH : st->sound_flags & ~SETTINGS_HH_SPEECH);
++		settings_end(hal_millis());
++		return true;
+ 	case UI_SET_KEY_TONES:
+ 	case UI_SET_TONE_VOLUME:
+ 	case UI_SET_TOT_S:
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9733,7 +9733,7 @@
+ 		return NULL;
+ 	switch (s->id) {
+ 	case UI_SET_VOICE_PROMPTS:
+-		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
++		return CONFIG_BEEP ? NULL : TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
+ 	case UI_SET_TALK_PERMIT:
+ 	case UI_SET_PERMIT_STYLE:
+ 		return CONFIG_BEEP && (CONFIG_FM || CONFIG_DMR) ? NULL :
+@@ -9857,6 +9857,7 @@
+ 	if (ui_svc_setting_set(s->id, v)) {
+ 		ui_apply_setting(s->id, v);	// the ones the UI acts on itself
+ 		ui_svc_apply(s->id, v);		// and the ones other packages do
++		if (s->id == UI_SET_VOICE_PROMPTS && v) ui_svc_beep(UI_BEEP_HH_STATUS);
+ 	} else {
+ 		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+ 	}
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -10620,6 +10620,25 @@
+ }
+ #endif
+ 
++#if CONFIG_BEEP
++static void hh_speak_mode(radio_sm_t *sm)
++{
++	if (sm->ptt || sm->hotspot || sm->standby || sm->view.state != RS_IDLE) return;
++	beep_t b=BEEP_HH_READY;
++	switch (sm->view.ch.mode) {
++	case RADIO_MODE_FM: b=BEEP_HH_FM; break;
++	case RADIO_MODE_DMR: b=BEEP_HH_DMR; break;
++	case RADIO_MODE_P25: b=BEEP_HH_P25; break;
++	case RADIO_MODE_NXDN: b=BEEP_HH_NXDN; break;
++	case RADIO_MODE_DSTAR: b=BEEP_HH_DSTAR; break;
++	case RADIO_MODE_YSF: b=BEEP_HH_YSF; break;
++	case RADIO_MODE_POCSAG: b=BEEP_HH_POCSAG; break;
++	default: break;
++	}
++	beep_play(b, 75, beep_shared_now());
++}
++#endif
++
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
+ #if CONFIG_AIR
+@@ -11249,6 +11268,10 @@
+ 		}
+ 		set_temporary(sm);
+ 		tune(sm, now_ms);	// the call stack starts or stops with the mode
++#if CONFIG_BEEP
++		settings_read(&st_copy);
++		if (st_copy.sound_flags & SETTINGS_HH_SPEECH) hh_speak_mode(sm);
++#endif
+ 		break;
+ 	case RREQ_DMR_HEAR_ALL:
+ 		set_hear_all_latch(sm, req->arg != 0);
+@@ -11380,19 +11403,7 @@
+ 	case RREQ_BEEP:
+ #if CONFIG_BEEP
+ 		if (req->arg == BEEP_HH_STATUS) {
+-			if (sm->ptt || sm->hotspot || sm->standby || sm->view.state != RS_IDLE) break;
+-			beep_t b=BEEP_HH_READY;
+-			switch (sm->view.ch.mode) {
+-			case RADIO_MODE_FM: b=BEEP_HH_FM; break;
+-			case RADIO_MODE_DMR: b=BEEP_HH_DMR; break;
+-			case RADIO_MODE_P25: b=BEEP_HH_P25; break;
+-			case RADIO_MODE_NXDN: b=BEEP_HH_NXDN; break;
+-			case RADIO_MODE_DSTAR: b=BEEP_HH_DSTAR; break;
+-			case RADIO_MODE_YSF: b=BEEP_HH_YSF; break;
+-			case RADIO_MODE_POCSAG: b=BEEP_HH_POCSAG; break;
+-			default: break;
+-			}
+-			beep_play(b, 75, beep_shared_now());
++			hh_speak_mode(sm);
+ 			break;
+ 		}
+ #endif
