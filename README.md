@@ -8,10 +8,18 @@ HandiHam is an accessibility-focused downstream fork for the Baofeng DM-32UV. It
 
 - [DM32 R15 application firmware BIN](releases/dm32-r15/HandiHam-DM32-Dual-Watch-Paging-R15.bin)
 - [R15 firmware and cumulative source overlay, tests, exact R14 rollback and notices](releases/dm32-r15/HandiHam-DM32-R15-Firmware-and-Source.zip)
+- [R15 standalone offline web flasher ZIP](releases/dm32-r15/HandiHam-DM32-R15-Offline-Web-Flasher.zip)
 - [R15 local web-flasher updater (R12–R14 installations)](releases/dm32-r15/Update-HandiHam-DM32-Dual-Watch-Paging-R15.sh)
 - [R15 installation, limitations and SHA-256 checksums](releases/dm32-r15/README.md)
 
 R15 is an experimental single-receiver dual-watch paging improvement, not a critical paging guarantee. Backup first; use the existing codec-preserving flasher. No proprietary codec, personal codeplug or calibration data is included. The older v0.9.35 section below describes the previous source release.
+
+## HandiHam Console — standalone Windows x64 (experimental)
+
+- [Console-only Windows executable](releases/console-0.10.69/HandiHam-Console-Windows-0.10.69-Setup.exe)
+- [Console setup and limitations](releases/console-0.10.69/README.md)
+
+Direct USB radio control and monitoring; no embedded hotspot engine or DMRGateway. Separate from the hotspot product, with separate Windows settings and desktop shortcut. Offline backend and payload integrity tested; Windows GUI launch and RF operation have not been verified.
 
 ## Purpose
 

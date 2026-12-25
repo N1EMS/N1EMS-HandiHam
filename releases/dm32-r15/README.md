@@ -64,6 +64,14 @@ Source-Overlay contains cumulative R13/R14/R15 changed files relative
 to the exact R12 source tree. Original RadioFoundry and third-party
 notices retained; no proprietary AMBE codec or bootloader included.
 
+## Offline flasher
+
+HandiHam R15 independent local web flasher and CPS. Requires Python 3 and Chrome/Edge. Run Start-Flasher.cmd on Windows or bash Start-Flasher.sh on Linux/macOS, then open http://localhost:8765/flash/index.html?reporting=0. Select Install firmware, DM32, Load HandiHam R15. Use the normal verified codec-preserving backup and flashing steps. This does not include the old recovery file, proprietary codec, codeplug or calibration. Use minimum RF power and verify paging on air. Backend may offer network-dependent upstream features; the local R15 BIN does not require the build service. MIT licenses/attribution included. No physical radio verification.
+
+SHA-256: 7b2783a498ec7df36fd6e585577748ea985bc311c7c4c9c0c228d4b1f401610e  deliver/HandiHam-DM32-R15-Offline-Web-Flasher.zip
+
+Manifest hash and board verification passed. Browser runtime unavailable in build environment; no physical flash tested. Some feature catalog descriptions are generic downstream labels.
+
 ## SHA-256
 
 730a5557c1d384b123fc17798f3bcf11689c5e5f5b3df4ba91c69b8f6d927cfb  HandiHam-DM32-Dual-Watch-Paging-R15.bin
