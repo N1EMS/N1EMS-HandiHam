@@ -4,6 +4,15 @@
 
 HandiHam is an accessibility-focused downstream fork for the Baofeng DM-32UV. It is derived from [DM32-nxdn-p25 by lyra XE1POC](https://github.com/donttellmeimcute/DM32-nxdn-p25), which builds on [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) and [Open25-DM32](https://github.com/tylerwatt12/Open25-DM32). The embedded RadioFoundry source is pinned to `e89121e97a314f0ddd0475f848713ba10710d7db`. Upstream history remains intact; the original README is available in the parent repository. The source-license record is preserved in `docs/`.
 
+## Experimental R15 — December 25, 2026
+
+- [DM32 R15 application firmware BIN](releases/dm32-r15/HandiHam-DM32-Dual-Watch-Paging-R15.bin)
+- [R15 firmware and cumulative source overlay, tests, exact R14 rollback and notices](releases/dm32-r15/HandiHam-DM32-R15-Firmware-and-Source.zip)
+- [R15 local web-flasher updater (R12–R14 installations)](releases/dm32-r15/Update-HandiHam-DM32-Dual-Watch-Paging-R15.sh)
+- [R15 installation, limitations and SHA-256 checksums](releases/dm32-r15/README.md)
+
+R15 is an experimental single-receiver dual-watch paging improvement, not a critical paging guarantee. Backup first; use the existing codec-preserving flasher. No proprietary codec, personal codeplug or calibration data is included. The older v0.9.35 section below describes the previous source release.
+
 ## Purpose
 
 A practical radio for blind and low-vision operators, radio amateurs, and volunteer communications. This is not a certified public-safety radio or a substitute for approved life-safety equipment.
