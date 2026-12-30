@@ -1,4 +1,4 @@
-HANDIHAM CPS — RC2.4 (record-management and offline-programming revision)
+HANDIHAM CPS — RC2.5 (startup personalization)
 Native Windows Forms application for Baofeng DM-32UV, HandiHam R15 (HHPAGER15), R16 (HHMSG16), RC1 (HHRC1), and RC2 (HHRC2).
 Copyright 2026 Jason M. Valley (HandiHam project); based on RadioFoundry.
 Windows 10/11 x64, .NET Framework/Windows PowerShell 5.1 (built in), USB serial
@@ -6,7 +6,7 @@ programming cable and Windows driver. No browser, local server, WSL or network.
 
 1. If desired, build/install RC2 separately using the verified codec-preserving
    installer; save the original factory firmware, stock codeplug and calibration.
-2. Double-click HandiHam-CPS-RC2.4-Setup.exe. The package verifies its
+2. Double-click HandiHam-CPS-RC2.5-Setup.exe. The package verifies its
    embedded SHA-256, installs a per-user launcher and makes a desktop shortcut.
    It is not Authenticode-signed. Check the published SHA-256 before running.
 3. Switch on the radio normally (not in bootloader mode), connect the
@@ -214,3 +214,14 @@ RC2.4 zone and RX group editor:
 - Actual conversion membership tests verify add/remove/reorder, unchanged
   other records, refused invalid references, and binary round trip.
 - Windows GUI execution and physical radio testing remain outstanding.
+
+RC2.5 — STARTUP PERSONALIZATION
+On the Radio tab choose Startup image and text (Ctrl+Shift+I).
+The editor provides two boot text lines (16 printable characters each), PNG/JPEG/BMP
+import, automatic aspect-fit conversion to the DM32 128 x 128 16-color format,
+a 64 x 64 fallback, quantized preview and Restore logo / text.
+The firmware displays the custom image instead of the default logo and text.
+Apply stages changes; Save BIN or Write radio commits them. The existing
+read/backup/write/verify flow also includes the documented color image region on
+RC2. Unrelated settings and unknown image formats are preserved. Offline import
+asks whether to copy startup personalization or retain the destination.

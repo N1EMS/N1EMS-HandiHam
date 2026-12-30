@@ -45,7 +45,7 @@ $script:tabs=[ordered]@{
  'Talkgroup Banks'=@('Slot','Name','Members')
 }
 $hints=@{
- 'Radio'='Independent DMR ID and P25 Unit ID (decimal). Blank/0 P25 ID falls back to DMR ID. Channel ID overrides take precedence; clear overrides to use the radio-wide IDs. TeamTrack allowlist is on its own tab.'
+ 'Radio'='Independent DMR ID and P25 Unit ID (decimal). Blank/0 P25 ID falls back to DMR ID. Channel ID overrides take precedence; clear overrides to use the radio-wide IDs. TeamTrack allowlist is on its own tab. Use Startup image and text to personalize the boot screen.'
  'Channels'='Add using a free slot. RX/TX in MHz. Subscriber ID override: blank/0 uses the radio-wide ID (or system ID for trunking). Mode: FM, DMR, SelCall, POCSAG, P25, NXDN, YSF, D-STAR, AM or dPMR. SelCall banks: comma-separated slots 1-6; TX bank 0 for no tone TX. Mode-specific codes: hexadecimal NAC for P25, numeric RAN for NXDN, DG-ID for YSF. POCSAG memories: 512 (RC1), 1200 or 2400. All call (any RIC) includes tone-only pages on RC1. Use Edit details (Ctrl+Enter) for categorized settings, including RX/TX tones, NACs, IDs and contacts.'
  'Contacts'='Contact slots 1–1024; type Group, Private or All; TS override 0 (none), 1 or 2.'
  'Zones'='Select a zone and choose Edit members (Ctrl+Enter). Search available channels by name or number, add or remove, and arrange them in radio order.'
@@ -62,7 +62,7 @@ $hints=@{
 $form=New-Object Windows.Forms.Form
 $form.Icon=New-Object Drawing.Icon((Join-Path $root 'desktop\HandiHam-DM32-Caduceus.ico'))
 $form.ShowIcon=$true
-$form.Text='HandiHam CPS | DM32UV RC2.4 | CPS and Firmware Flasher'
+$form.Text='HandiHam CPS | DM32UV RC2.5 | CPS and Firmware Flasher'
 $form.StartPosition='CenterScreen'
 $form.Width=1240;$form.Height=800;$form.MinimumSize=New-Object Drawing.Size(850,560)
 $form.AutoScaleMode='Dpi';$form.Font=New-Object Drawing.Font('Segoe UI',$script:uiFont)
@@ -195,6 +195,9 @@ foreach($section in $script:tabs.Keys){
  if($section -eq 'Radio'){
   $details=New-Object Windows.Forms.Button;$details.Dock='Top';$details.Height=38;$details.Text='Edit &radio settings (Ctrl+Enter)';$details.AccessibleName='Edit radio settings including DMR and P25 IDs';$details.Tag=$g
   $details.Add_Click({param($sender,$ev) Invoke-RecordAction 'details'})
+  $startup=New-Object Windows.Forms.Button;$startup.Dock='Top';$startup.Height=42;$startup.Text='Start&up image and text';$startup.AccessibleName='Edit startup image and boot text'
+  $startup.Add_Click({Edit-Startup});$page.Controls.Add($startup)
+
   $page.Controls.Add($details)
  }
  if($section -in $recordTables){
@@ -656,6 +659,117 @@ function Invoke-RecordAction([string]$action){
 function Refresh-Ports {
  try{$old=$port.Text;$port.Items.Clear();foreach($p in [IO.Ports.SerialPort]::GetPortNames()){[void]$port.Items.Add($p)};if($old){$port.Text=$old}elseif($port.Items.Count){$port.SelectedIndex=0};$status.Text='COM ports refreshed.'}catch{Show-Error $_}
 }
+function Edit-Startup {
+ if(-not $script:loaded -or $script:busy){$status.Text='Read the radio or open a codeplug first.';return}
+ try {
+  Export-Edits
+  $original=Join-Path $work 'splash-original.bin'
+  Copy-Item -LiteralPath $script:desired -Destination $original -Force
+  $script:splashStage=Join-Path $work 'splash-stage.bin'
+  $script:splashNext=Join-Path $work 'splash-next.bin'
+  $script:splashPreview=Join-Path $work 'splash-preview.bmp'
+  $script:splashRaw=Join-Path $work 'splash-rgba.bin'
+  Copy-Item -LiteralPath $original -Destination $script:splashStage -Force
+  $dialog=New-Object Windows.Forms.Form
+  $dialog.Text='Startup image and text';$dialog.AccessibleName='Startup image and text editor'
+  $dialog.StartPosition='CenterParent';$dialog.Size=New-Object Drawing.Size(700,680)
+  $dialog.MinimumSize=New-Object Drawing.Size(540,550);$dialog.Font=$form.Font
+  $dialog.AutoScaleMode='Dpi'
+  $panel=New-Object Windows.Forms.FlowLayoutPanel
+  $panel.Dock='Fill';$panel.FlowDirection='TopDown';$panel.WrapContents=$false;$panel.AutoScroll=$true
+  $panel.Padding=New-Object Windows.Forms.Padding(12)
+  $note=New-Object Windows.Forms.Label
+  $note.AutoSize=$true;$note.MaximumSize=New-Object Drawing.Size(590,0)
+  $note.Text='The radio displays either your custom image or the standard logo with two boot text lines. Remove the image to show the text. Image edits require RC2 firmware.'
+  $panel.Controls.Add($note)
+  $lines=@()
+  foreach($n in @(1,2)){
+   $label=New-Object Windows.Forms.Label;$label.Text="Boot text line ${n} (16 characters)";$label.AutoSize=$true;$panel.Controls.Add($label)
+   $box=New-Object Windows.Forms.TextBox;$box.Width=390;$box.MaxLength=16;$box.AccessibleName=$label.Text
+   $box.Text=[string]$grids['Radio'].Rows[0].Cells["Boot line $n"].Value
+   $panel.Controls.Add($box);$lines+=,$box
+  }
+  $script:splashPicture=New-Object Windows.Forms.PictureBox
+  $script:splashPicture.Size=New-Object Drawing.Size(240,240)
+  $script:splashPicture.SizeMode='Zoom';$script:splashPicture.BackColor=[Drawing.Color]::Black
+  $script:splashPicture.AccessibleName='Quantized startup image preview'
+  $panel.Controls.Add($script:splashPicture)
+  $script:splashLabel=New-Object Windows.Forms.Label;$script:splashLabel.AutoSize=$true
+  $script:splashLabel.AccessibleName='Startup image status';$panel.Controls.Add($script:splashLabel)
+  $actions=New-Object Windows.Forms.FlowLayoutPanel;$actions.AutoSize=$true;$actions.WrapContents=$true;$actions.Width=600
+  $choose=New-Object Windows.Forms.Button;$choose.Text='&Import image';$choose.AutoSize=$true;$choose.AccessibleName='Import PNG JPEG BMP startup image'
+  $choose.Add_Click({
+   try {
+    $picker=New-Object Windows.Forms.OpenFileDialog
+    $picker.Filter='Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp'
+    try {
+     if($picker.ShowDialog() -ne 'OK'){return}
+     $img=[Drawing.Image]::FromFile($picker.FileName)
+     try {
+      $canvas=New-Object Drawing.Bitmap(128,128)
+      try {
+       $graphics=[Drawing.Graphics]::FromImage($canvas)
+       try {
+        $graphics.Clear([Drawing.Color]::Transparent)
+        $graphics.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $scale=[Math]::Min(128.0/$img.Width,128.0/$img.Height)
+        $w=[Math]::Max(1,[int][Math]::Round($img.Width*$scale));$h=[Math]::Max(1,[int][Math]::Round($img.Height*$scale))
+        $graphics.DrawImage($img,[int]((128-$w)/2),[int]((128-$h)/2),[int]$w,[int]$h)
+       }finally{$graphics.Dispose()}
+       $raw=New-Object byte[] 65536
+       for($y=0;$y -lt 128;$y++){for($x=0;$x -lt 128;$x++){
+        $pixel=$canvas.GetPixel($x,$y);$i=4*($y*128+$x)
+        $raw[$i]=$pixel.R;$raw[$i+1]=$pixel.G;$raw[$i+2]=$pixel.B;$raw[$i+3]=$pixel.A
+       }}
+       [IO.File]::WriteAllBytes($script:splashRaw,$raw)
+      }finally{$canvas.Dispose()}
+     }finally{$img.Dispose()}
+     [void](Run-Backend @('startup-image',$script:splashStage,'set',$script:splashRaw,$script:splashNext) 'Converting startup image...')
+     Copy-Item -LiteralPath $script:splashNext -Destination $script:splashStage -Force
+     Update-StartupPreview
+    }finally{$picker.Dispose()}
+   }catch{Show-Error $_}
+  })
+  $remove=New-Object Windows.Forms.Button;$remove.Text='&Restore logo / text';$remove.AutoSize=$true;$remove.AccessibleName='Remove custom image and restore standard startup screen'
+  $remove.Add_Click({
+   try{
+    [void](Run-Backend @('startup-image',$script:splashStage,'reset','-',$script:splashNext) 'Removing custom image...')
+    Copy-Item -LiteralPath $script:splashNext -Destination $script:splashStage -Force
+    Update-StartupPreview
+   }catch{Show-Error $_}
+  })
+  if($script:live -and $script:firmwareRead -ne 'RC2'){$choose.Enabled=$false;$remove.Enabled=$false}
+  $actions.Controls.Add($choose);$actions.Controls.Add($remove);$panel.Controls.Add($actions)
+  $buttons=New-Object Windows.Forms.FlowLayoutPanel;$buttons.AutoSize=$true;$buttons.Width=600
+  $ok=New-Object Windows.Forms.Button;$ok.Text='&Apply';$ok.AutoSize=$true;$ok.DialogResult='OK'
+  $cancel=New-Object Windows.Forms.Button;$cancel.Text='&Cancel';$cancel.AutoSize=$true;$cancel.DialogResult='Cancel'
+  $buttons.Controls.Add($ok);$buttons.Controls.Add($cancel);$panel.Controls.Add($buttons)
+  $dialog.Controls.Add($panel);$dialog.AcceptButton=$ok;$dialog.CancelButton=$cancel
+  try{
+   Update-StartupPreview
+   if($dialog.ShowDialog($form) -eq 'OK'){
+    $textFile=Join-Path $work 'splash-text.json'
+    ConvertTo-Json -InputObject @([string]$lines[0].Text,[string]$lines[1].Text) | Set-Content -LiteralPath $textFile -Encoding UTF8
+    [void](Run-Backend @('startup-text',$script:splashStage,$textFile,$script:splashNext) 'Validating startup text...')
+    Push-Snapshot $script:undo $original;$script:redo.Clear()
+    Copy-Item -LiteralPath $script:splashNext -Destination $script:current -Force
+    Load-View;$script:dirty=$true;$status.Text='Startup changes staged. Save BIN or Write radio to commit them.'
+   }
+  }finally{
+   if($script:splashPicture.Image){$script:splashPicture.Image.Dispose()}
+   $dialog.Dispose()
+  }
+ }catch{Show-Error $_}
+}
+function Update-StartupPreview {
+ if($script:splashPicture.Image){$script:splashPicture.Image.Dispose();$script:splashPicture.Image=$null}
+ $script:splashLabel.Text=(Run-Backend @('startup-preview',$script:splashStage,$script:splashPreview) 'Reading startup image...').Trim()
+ if(Test-Path -LiteralPath $script:splashPreview){
+  $img=[Drawing.Image]::FromFile($script:splashPreview)
+  try{$script:splashPicture.Image=New-Object Drawing.Bitmap($img)}finally{$img.Dispose()}
+ }
+}
+
 function Read-Radio {
  if(-not (Confirm-Discard)){return}
  try{
@@ -706,15 +820,19 @@ function Write-Radio {
   if(-not $port.Text){throw 'Choose a COM port.'}
   Export-Edits
   if(-not $script:live -or ($port.Text -ne $script:portRead)){
-   if([Windows.Forms.MessageBox]::Show($form,'Read and back up the connected radio, then apply this loaded codeplug? The destination callsign, global IDs, boot text and unrelated device settings are preserved. This replaces the destination programming records.','Program offline codeplug','YesNo','Warning') -ne 'Yes'){return}
+   if([Windows.Forms.MessageBox]::Show($form,'Read and back up the connected radio, then apply this loaded codeplug? The destination callsign, global IDs and unrelated device settings are preserved. You will be asked separately about startup personalization. This replaces the destination programming records.','Program offline codeplug','YesNo','Warning') -ne 'Yes'){return}
    $tmp=Join-Path $work 'import-live.bin';$infoPath=Join-Path $work 'import-info.json'
    [void](Run-Backend @('read',$port.Text,$tmp,$infoPath) 'Reading destination radio without replacing the open codeplug...')
    $ri=Get-Content -LiteralPath $infoPath -Raw -Encoding UTF8 | ConvertFrom-Json
    $backupRoot=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'HandiHam Backups'
    [void](New-Item -ItemType Directory -Force -Path $backupRoot)
    Copy-Item -LiteralPath $tmp -Destination (Join-Path $backupRoot ('Import-read-'+[Guid]::NewGuid().ToString('N')+'.bin'))
+   $startupChoice=[Windows.Forms.MessageBox]::Show($form,'Also copy the loaded codeplug startup image and both boot text lines? Yes replaces destination startup; No keeps its startup.','Startup personalization','YesNoCancel','Question')
+   if($startupChoice -eq 'Cancel'){return}
    $merged=Join-Path $work 'import-merged.bin'
-   [void](Run-Backend @('import',$tmp,$script:desired,[string]$ri.handiham_version,$merged) 'Merging loaded programming records into the destination backup...')
+   $importArgs=@('import',$tmp,$script:desired,[string]$ri.handiham_version,$merged)
+   if($startupChoice -eq 'Yes'){$importArgs+= '--startup'}
+   [void](Run-Backend $importArgs 'Merging loaded programming records into the destination backup...')
    Copy-Item -LiteralPath $tmp -Destination $script:baseline -Force
    Copy-Item -LiteralPath $merged -Destination $script:desired -Force
    $script:firmwareRead=$ri.handiham_version
@@ -785,6 +903,7 @@ function Resize-Text([int]$delta){
 [void](New-MenuItem $file '&Open BIN' 'Control,O' {Open-Bin})
 [void](New-MenuItem $file '&Save BIN as' 'Control,S' {Save-Bin})
 [void](New-MenuItem $file 'E&xit' 'Alt,F4' {$form.Close()})
+[void](New-MenuItem $radioMenu 'Start&up image and text' 'Control,Shift,I' {Edit-Startup})
 [void](New-MenuItem $radioMenu '&Read radio' 'Control,R' {Read-Radio})
 [void](New-MenuItem $radioMenu '&Write radio' 'Control,W' {Write-Radio})
 [void](New-MenuItem $radioMenu '&Flash DM32 firmware' 'Control,Shift,F' {Flash-Firmware})

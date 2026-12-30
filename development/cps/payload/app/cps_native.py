@@ -2,6 +2,7 @@
 # HandiHam CPS native desktop adapter for DM32 R15/R16/RC1; record layout from RadioFoundry.
 import argparse, json, re, struct, sys, zlib, pathlib, datetime, os
 import cps_client as cps
+import startup_image as splash
 
 SPAN=0x120000; KV=0xe000
 DTMF_BASE=0x2f88; DTMF_CHARS="0123456789ABCD*#"
@@ -720,7 +721,22 @@ def main():
     for cmd,args in [('view',['image','json']),('apply',['image','json','out']),('blank',['image']),('read',['port','image','info']),('write',['port','baseline','desired','backup']),('ports',[]),('manage',['image','section','action','slots','out']),('import',['baseline','source','version','out']),('free',['image','section'])]:
         s=sub.add_parser(cmd)
         for x in args:s.add_argument(x)
+    s=sub.add_parser('startup-text');s.add_argument('image');s.add_argument('json');s.add_argument('out')
+    s=sub.add_parser('startup-preview');s.add_argument('image');s.add_argument('preview')
+    s=sub.add_parser('startup-image');s.add_argument('image');s.add_argument('mode',choices=['set','reset']);s.add_argument('rgba');s.add_argument('out')
+    sub.choices['import'].add_argument('--startup',action='store_true')
     x=a.parse_args()
+    if x.cmd=='startup-text':
+        b=read_img(x.image); lines=json.loads(pathlib.Path(x.json).read_text(encoding='utf-8-sig'))
+        if len(lines)!=2:raise ValueError('Expected two boot text lines')
+        for line,off in zip(lines,(0x7540,0x7550)):
+            if line!=name(b,off,16):putname(b,off,16,line,allow_empty=True)
+        pathlib.Path(x.out).write_bytes(b);return
+    if x.cmd=='startup-preview':
+        print(splash.preview(read_img(x.image),pathlib.Path(x.preview)));return
+    if x.cmd=='startup-image':
+        b=splash.edit(read_img(x.image),x.mode,pathlib.Path(x.rgba).read_bytes() if x.mode=='set' else None)
+        pathlib.Path(x.out).write_bytes(b);return
     if x.cmd=='ports':
         from serial.tools.list_ports import comports
         print('\n'.join(p.device for p in comports()));return
@@ -733,7 +749,11 @@ def main():
             b=rm.manage(read_img(x.image),x.section,x.action,[int(v) for v in x.slots.split(',') if v])
             pathlib.Path(x.out).write_bytes(b);print('Record changes validated.');return
         if x.cmd=='import':
-            b=rm.import_codeplug(read_img(x.baseline),read_img(x.source),x.version)
+            source=read_img(x.source)
+            b=rm.import_codeplug(read_img(x.baseline),source,x.version)
+            if x.startup:
+                if x.version!='RC2':raise ValueError('Startup image transfer requires RC2 firmware')
+                b=splash.copy_startup(b,source)
             pathlib.Path(x.out).write_bytes(b);print('Import validated; destination radio identity preserved.');return
         b=read_img(x.image);m=view(b);d=kvread(b)[1]
         if x.section not in rm.CAP:raise ValueError('Not a record table')
@@ -743,21 +763,27 @@ def main():
     c,info=radio_open(x.port)
     try:
         print('Connected: '+str(info),flush=True)
-        live=c.read_image(cps.REGIONS['radio'],block=256)
+        # RC2 DM32 source enables SPLASH_IMAGE (color and fallback). Do not touch
+        # the color sectors on older known firmware without that guarantee.
+        regions=list(cps.REGIONS['radio'])
+        if info['handiham_version']=='RC2':regions.append(splash.REGION)
+        live=c.read_image(regions,block=256)
         if x.cmd=='read':
             pathlib.Path(x.image).write_bytes(live);pathlib.Path(x.info).write_text(json.dumps(info),encoding='utf-8');print('Read complete: '+info['handiham_version']);return
         base=read_img(x.baseline);want=read_img(x.desired);backup=pathlib.Path(x.backup)
         validate_target(want,info['handiham_version'])
+        if info['handiham_version']!='RC2' and (want[splash.START:splash.END]!=base[splash.START:splash.END] or kvread(want)[1].get(splash.KEY)!=kvread(base)[1].get(splash.KEY)):
+            raise ValueError('Startup image changes require RC2 firmware')
         if backup.exists():raise ValueError('Backup already exists')
         backup.write_bytes(live)
         # Never import another radio's settings or overwrite a changed radio. Preserve live VFO A.
-        for lo,hi in cps.REGIONS['radio']:
+        for lo,hi in regions:
             if not cps.same_but_vfo(live[lo:hi],base[lo:hi],lo):raise ValueError('Radio differs from read baseline. Read it again; no write made. Backup: '+str(backup))
         want[cps.VFO_A[0]:cps.VFO_A[1]]=live[cps.VFO_A[0]:cps.VFO_A[1]]
         if want[KV:KV+4096]!=live[KV:KV+4096] and cps.area_kept(want[KV:KV+4096],live[KV:KV+4096]):raise ValueError('Settings sector cannot be safely updated')
-        c.write_image(want,cps.REGIONS['radio'],reboot=False,block=32,base=live,protect=cps.rfoundryboards.get('dm32'))
-        back=c.read_image(cps.REGIONS['radio'],block=256)
-        for lo,hi in cps.REGIONS['radio']:
+        c.write_image(want,regions,reboot=False,block=32,base=live,protect=cps.rfoundryboards.get('dm32'))
+        back=c.read_image(regions,block=256)
+        for lo,hi in regions:
             if not cps.same_but_vfo(back[lo:hi],want[lo:hi],lo):raise ValueError('Final verification differs; backup retained')
         print('Write verified. Restart radio if necessary. Backup: '+str(backup))
         pathlib.Path(x.baseline).write_bytes(back)
