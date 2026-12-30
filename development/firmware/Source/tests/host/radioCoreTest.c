@@ -591,8 +591,10 @@ static uint8_t replay_storage[AMBE_REPLAY_BYTES];
 
 #if defined(HH_TEST_SCAN_PAGER)
 #include "pocsag/pocsag_banks.h"
+#include "pocsag/pocsag.h"
 #include "pocsag/pocsag_inbox.h"
-static bool test_bpw_enabled, test_bpw_tap, test_bpw_feed;
+static bool test_bpw_enabled, test_bpw_tap, test_bpw_feed, test_bpw_text;
+static uint32_t test_bpw_rate=1200u, test_bpw_hz=439987500u;
 static uint32_t test_bpw_start_ms, test_bpw_pos;
 static unsigned test_bpw_starts, test_bpw_stops, test_scan_reads[9];
 static uint32_t test_bpw_encode(uint32_t info){
@@ -610,7 +612,7 @@ static uint16_t test_bpw_read(int16_t *b,uint16_t n){
  uint32_t available=(now-test_bpw_start_ms)*8u-test_bpw_pos;
  if(n>available)n=(uint16_t)available;
  for(unsigned i=0;i<n;i++){
-  uint32_t symbol=test_bpw_pos++*1200u/8000u;
+  uint32_t symbol=test_bpw_pos++*test_bpw_rate/8000u;
   unsigned bit;
   if(symbol<576)bit=symbol&1u;
   else {
@@ -618,7 +620,12 @@ static uint16_t test_bpw_read(int16_t *b,uint16_t n){
    uint32_t word=0x7a89c197u;
    if(at<32)word=0x7cd215d8u;
    else if(symbol-576u<544u && (at-32)/32==4)
-    word=test_bpw_encode((123458u/8u<<2)|3u); // first address in frame 2
+    word=test_bpw_encode((123458u/8u<<2)|(test_bpw_text?0u:3u)); // first address in frame 2
+   else if(test_bpw_text && symbol-576u<544u && (at-32)/32==5){
+    uint32_t payload=0; const char *msg="HI";
+    for(unsigned j=0;j<20;j++)payload=(payload<<1)|(j<14?((msg[j/7]>>(j%7))&1u):0u);
+    word=test_bpw_encode((1u<<20)|payload);
+   }
    bit=(word>>(31u-at%32u))&1u;
   }
   b[i]=bit?1200:-1200;
@@ -775,6 +782,15 @@ static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE 
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 #if defined(HH_TEST_SCAN_PAGER)
+ if(test_bpw_text && key==HH_PAGER_FORMAT_KEY){
+  const uint8_t f[]={1,0x42,0xe2,0x01,1}; // CAP 123458, F0 alphanumeric
+  memcpy(buf,f,max<sizeof f?max:sizeof f);return sizeof f;
+ }
+ if(test_bpw_enabled && (key==0x21 || key==0x22)){
+  uint32_t v=key==0x21?test_bpw_hz:test_bpw_rate;
+  for(unsigned i=0;i<4 && i<max;i++)((uint8_t*)buf)[i]=(uint8_t)(v>>(8*i));
+  return 4;
+ }
  if (test_bpw_enabled && (key==0x20 || key==0x23 || key==HH_PAGER_BANK_KEY)) {
   // Enable All Call with a deliberately malformed optional bank record.
   if(max) *(uint8_t *)buf=1;
@@ -13942,7 +13958,33 @@ static void test_scan_pager_integration(void)
  for(unsigned i=0;i<250 && !test_bpw_tap;i++){now+=10;radio_sm_tick(&sm,now);if(i%3==0)radio_sm_poll(&sm,now);}
  CHECK(test_bpw_tap && sm.dual_at==1);
  req(RREQ_SCAN,RSCAN_STOP);test_bpw_feed=false;
- printf("Radio state machine: %d checks, %s (quiet boundary, record reads, active call, real PCM paging/sync priority, PTT takeover, dispatch response, dual pager, restore failure).\n",checks,failures?"FAILED":"PASS");
+ // Ordinary zone scan on a VHF 512 paging memory: hold the preamble and sync
+ // through multiple batches, decode function zero as alpha, and yield to PTT.
+ hh_inbox_clear();setup_codeplug();zones[0].count=2;zones[0].channels[0]=1;zones[0].channels[1]=6;
+ add(6,"Pager512",154430000u,RADIO_MODE_DMR,true,CODEPLUG_POWER_DEFAULT);
+ const uint8_t params512[5]={0,0,0,0,0x21};
+ CHECK(codeplug_tag_write(6,chans[6].name,&tag,params512,sizeof params512));
+ test_bpw_rate=512;test_bpw_text=true;test_bpw_feed=true;
+ start(); req(RREQ_SCAN,RSCAN_ZONE);
+ CHECK(sm.view.scan==SCAN_ZONE && test_bpw_tap && hw.rx_hz==154430000u);
+ steps=sm.scan.steps;
+ for(unsigned i=0;i<350;i++){now+=10;radio_sm_tick(&sm,now);if(i%3==0)radio_sm_poll(&sm,now);}
+ CHECK(sm.scan.steps==steps && test_bpw_tap && hw.rx_hz==154430000u);
+ CHECK(hh_inbox_count()==1 && hh_inbox_get(0,&page) && page.cap==123458u && !strcmp(page.text,"HI"));
+ req(RREQ_PTT,1);
+ CHECK(!test_bpw_tap && hw.tx_calls==1 && hw.tx_hz==chans[1].tx_hz && sm.view.scan==SCAN_OFF);
+ req(RREQ_PTT,0);
+ // Background paging is also supported on VHF, not only UHF.
+ hh_inbox_clear();setup_codeplug();zones[0].count=2;zones[0].channels[0]=1;zones[0].channels[1]=6;
+ test_bpw_enabled=true;test_bpw_hz=154430000u;
+ start();now+=5100;req(RREQ_SCAN,RSCAN_ZONE);
+ for(unsigned i=0;i<60&&!test_bpw_tap;i++){now+=25;radio_sm_poll(&sm,now);radio_sm_tick(&sm,now);}
+ CHECK(sm.view.bpw_listening && test_bpw_tap && hw.rx_hz==154430000u);
+ steps=sm.scan.steps;
+ for(unsigned i=0;i<350;i++){now+=10;radio_sm_tick(&sm,now);if(i%3==0)radio_sm_poll(&sm,now);}
+ CHECK(sm.scan.steps==steps && test_bpw_tap && hh_inbox_count()==1 && hh_inbox_get(0,&page) && !strcmp(page.text,"HI"));
+ req(RREQ_SCAN,RSCAN_STOP);test_bpw_feed=false;
+ printf("Radio state machine: %d checks, %s (quiet boundary, record reads, active call, real PCM paging/sync priority, PTT takeover, dispatch response, dual pager, restore failure, VHF 512 zone and background paging).\n",checks,failures?"FAILED":"PASS");
 }
 #endif
 

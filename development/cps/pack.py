@@ -38,7 +38,7 @@ try {
  $files=Join-Path $stage 'files'
  [IO.Compression.ZipFile]::ExtractToDirectory($arc,$files)
  $install=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'HandiHam CPS'
- $exe=Join-Path $install 'HandiHam-CPS-RC2.5.exe'
+ $exe=Join-Path $install 'HandiHam-CPS-RC2.6.exe'
  try{
   [void](New-Item -ItemType Directory -Force -Path $install)
   if(-not [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetFullPath($src),$exe)){
@@ -59,7 +59,7 @@ finally{if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recur
     assert len(s)<=len(old),(len(s),len(old))
     s=s.ljust(len(old));encoded=base64.b64encode(s.encode('utf-16le')).decode().encode('utf-16le')
     assert len(encoded)==e-a
-    out=root.parent/'HandiHam-CPS-RC2.5-Setup.exe'
+    out=root.parent/'HandiHam-CPS-RC2.6-Setup.exe'
     patched=add_icon(stub[:a]+encoded+stub[e:],(base/'desktop'/'HandiHam-DM32-Caduceus.ico').read_bytes())
     out.write_bytes(patched+data+struct.pack('<Q',len(data)))
     b=out.read_bytes();size=struct.unpack('<Q',b[-8:])[0];assert size==len(data);a2,e2,got=locate(b[:-8-size]);assert got==s and h in got

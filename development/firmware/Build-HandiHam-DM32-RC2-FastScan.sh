@@ -49,12 +49,12 @@ for f in $off; do args+=("CONFIG_$f=n"); done
 {
   "${CROSS}gcc" --version
   make -C tests/host "${test_targets[@]}"
-  make -j"${JOBS:-8}" BOARD=dm32 BUILD="$build" CROSS="$CROSS" TCP_CONNS=2 RFOUNDRY_VERSION=HHRC2-dirty CONFIG_FM=y CONFIG_MDC1200=y CONFIG_APRS_IGATE=y CONFIG_DSTAR=y CONFIG_APRS=y CONFIG_APRS_AFSK=y CONFIG_APRS_DMR=y CONFIG_APRS_RX=y CONFIG_DMR_SMS=y "${args[@]}" all stack-check
+  make -j"${JOBS:-8}" BOARD=dm32 BUILD="$build" CROSS="$CROSS" TCP_CONNS=2 RFOUNDRY_VERSION=HHRC2P-dirty CONFIG_FM=y CONFIG_MDC1200=y CONFIG_APRS_IGATE=y CONFIG_DSTAR=y CONFIG_APRS=y CONFIG_APRS_AFSK=y CONFIG_APRS_DMR=y CONFIG_APRS_RX=y CONFIG_DMR_SMS=y "${args[@]}" all stack-check
   python3 - "$build/rfoundry_dm32.bin" "$out" <<'PY'
 import pathlib,sys,hashlib
 src=pathlib.Path(sys.argv[1])
 data=src.read_bytes()
-if not (0<len(data)<=901120 and data[:8]==bytes.fromhex("80c02070151000c0") and b"HHRC2-dirty" in data):
+if not (0<len(data)<=901120 and data[:8]==bytes.fromhex("80c02070151000c0") and b"HHRC2P-dirty" in data):
     raise SystemExit("Unexpected application header, length or version. No FastScan image exported.")
 out=pathlib.Path(sys.argv[2])/"HandiHam-DM32-RC2-FastScan.bin"
 tmp=out.with_suffix(".tmp")

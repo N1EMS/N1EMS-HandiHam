@@ -52,3 +52,34 @@ unsigned pocsag_text(const uint8_t *p,unsigned bits,bool numeric,char *out,unsig
  if(!numeric&&(c==0||c==3||c==4))break;
  out[n++]=numeric?digits[c]:(c>=32&&c<127?(char)c:'?');}out[n]=0;return n;
 }
+
+/* One version byte, then 4-byte records: 21-bit CAP (little endian,
+ * upper three bits zero), four 2-bit format choices in byte 3.
+ * Keyed by CAP, not slot: safe when bank records are reordered.
+ * Default preserves the decoder's previous behavior. */
+static uint32_t format_cap(const uint8_t *p)
+{
+ return (uint32_t)p[0] | ((uint32_t)p[1]<<8) | ((uint32_t)p[2]<<16);
+}
+bool pocsag_formats_valid(const uint8_t *p, int len)
+{
+ if(!p || len<1 || len>(int)HH_PAGER_FORMAT_BYTES || (len-1)%4 || p[0]!=1) return false;
+ for(int i=1;i<len;i+=4) {
+  if(format_cap(p+i)>2097151u || !p[i+3]) return false;
+  for(int j=1;j<i;j+=4) if(format_cap(p+i)==format_cap(p+j)) return false;
+ }
+ return true;
+}
+pocsag_format_t pocsag_format_for(const uint8_t *p,unsigned len,uint32_t cap,unsigned fn)
+{
+ // Call only with a validated record. A missing/invalid store uses len=0.
+ if(!p || fn>3 || len>HH_PAGER_FORMAT_BYTES) return POCSAG_FORMAT_DEFAULT;
+ for(unsigned i=1;i+3<len;i+=4)
+  if(format_cap(p+i)==cap) return (pocsag_format_t)((p[i+3]>>(2u*fn))&3u);
+ return POCSAG_FORMAT_DEFAULT;
+}
+unsigned pocsag_message_text(const uint8_t *p,unsigned bits,unsigned fn,pocsag_format_t fmt,char *out,unsigned size)
+{
+ if(fmt==POCSAG_FORMAT_TONE) { if(size) out[0]=0; return 0; }
+ return pocsag_text(p,bits,fmt==POCSAG_FORMAT_NUMERIC || (fmt==POCSAG_FORMAT_DEFAULT && fn==0),out,size);
+}
