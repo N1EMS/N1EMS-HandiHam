@@ -46,7 +46,15 @@ def extract_checked(path, dest, expected, prefix=None):
             out.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(entry) as src, out.open("xb") as target:
                 shutil.copyfileobj(src, target)
-            out.chmod(0o755 if (entry.external_attr >> 16) & 0o111 else 0o644)
+            executable = bool((entry.external_attr >> 16) & 0o111)
+            # The archived source lost executable bits on many Unix scripts.
+            # Restore shebang-marked firmware entry points, not arbitrary data.
+            if prefix and not executable:
+                with out.open("rb") as script:
+                    executable = script.read(2) == b"#!"
+            if prefix is None and rel == ("Build-RC2.4.sh",):
+                executable = True
+            out.chmod(0o755 if executable else 0o644)
 
 
 def fix_web_feature_registry(source):

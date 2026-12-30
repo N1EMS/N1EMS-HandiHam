@@ -15,7 +15,8 @@ PREFIX=${PREFIX:-$HOME/toolchains/csky-elf}
 SRC=${SRC:-$HOME/toolchains/src}
 # GCC's release is platform/hrc7000/platform.toml [toolchain] version; docker/csky-toolchain/build.sh passes it in GV,
 # since only this script is in its container
-GV=${GV:-$("$(dirname "$0")/platform_toolchain.sh" hrc7000 version)}
+# Invoke with sh even when unpacked onto a filesystem without executable mode bits.
+GV=${GV:-$(sh "$(dirname "$0")/platform_toolchain.sh" hrc7000 version)}
 BV=2.43.1; NV=4.5.0.20241231; J=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 case $GV in
 14.2.0) GSUM=a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec04bc0e29cabed6f3cc9 ;;

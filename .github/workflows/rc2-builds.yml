@@ -68,11 +68,21 @@ jobs:
           persist-credentials: false
       - name: Ensure source is present
         run: python3 tools/import_rc2_sources.py
+      - name: Verify firmware script permissions and compiler pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd development/firmware/Source
+          test -x tools/platform_toolchain.sh
+          test -x tools/rfoundry_python.sh
+          test -x tools/build-csky-toolchain.sh
+          tools/platform_toolchain.sh hrc7000 version
+          tools/rfoundry_python.sh
       - name: Install compiler dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libgmp-dev libmpfr-dev libmpc-dev libisl-dev texinfo bison flex curl xz-utils zlib1g-dev
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: csky
         with:
           path: ~/toolchains/csky-elf
@@ -81,7 +91,17 @@ jobs:
         if: steps.csky.outputs.cache-hit != 'true'
         env:
           CLEAN: "1"
-        run: bash development/firmware/Source/tools/build-csky-toolchain.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/handiham-firmware"
+          bash development/firmware/Source/tools/build-csky-toolchain.sh 2>&1 | tee "$RUNNER_TEMP/handiham-firmware/toolchain-build.log"
+      - name: Cache completed compiler before running firmware build
+        uses: actions/cache/save@v4
+        if: steps.csky.outputs.cache-hit != 'true'
+        with:
+          path: ~/toolchains/csky-elf
+          key: ${{ steps.csky.outputs.cache-primary-key }}
       - name: Build firmware, run host tests and stack check
         shell: bash
         run: |
