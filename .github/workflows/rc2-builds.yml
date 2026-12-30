@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Jason M. Valley (HandiHam)
+name: HandiHam RC2 - firmware, CPS and web flasher
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "development/firmware/**"
+      - "development/cps/**"
+      - "tools/import_rc2_sources.py"
+      - ".github/workflows/rc2-builds.yml"
+  pull_request:
+    paths:
+      - "development/firmware/**"
+      - "development/cps/**"
+      - "tools/import_rc2_sources.py"
+      - ".github/workflows/rc2-builds.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: handiham-rc2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  seed-source:
+    name: Seed browseable RC2 source (first main run only)
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    outputs:
+      source_ref: ${{ steps.seed.outputs.source_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify release archives and commit source once
+        id: seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -d development/firmware || ! -d development/cps ]]; then
+            python3 tools/import_rc2_sources.py
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f -- development/firmware development/cps
+            git commit -m "Import RC2 public firmware, CPS and web flasher source"
+            # No force push; if main changed during the import, fail safely.
+            git push origin HEAD:refs/heads/main
+          fi
+          echo "source_ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  firmware:
+    name: DM32 firmware and host tests
+    needs: seed-source
+    if: always() && (needs.seed-source.result == 'success' || needs.seed-source.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.seed-source.outputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Ensure source is present
+        run: python3 tools/import_rc2_sources.py
+      - name: Install compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libgmp-dev libmpfr-dev libmpc-dev libisl-dev texinfo bison flex curl xz-utils zlib1g-dev
+      - uses: actions/cache@v4
+        id: csky
+        with:
+          path: ~/toolchains/csky-elf
+          key: rc2-csky-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('development/firmware/Source/tools/build-csky-toolchain.sh', 'development/firmware/Source/platform/hrc7000/platform.toml') }}
+      - name: Build C-SKY GCC and newlib if not cached
+        if: steps.csky.outputs.cache-hit != 'true'
+        env:
+          CLEAN: "1"
+        run: bash development/firmware/Source/tools/build-csky-toolchain.sh
+      - name: Build firmware, run host tests and stack check
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/handiham-firmware" JOBS=4 bash development/firmware/Build-HandiHam-DM32-RC2-FastScan.sh
+          cd "$RUNNER_TEMP/handiham-firmware"
+          sha256sum -c HandiHam-DM32-RC2-FastScan.sha256
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandiHam-DM32-RC2-firmware-${{ github.run_id }}
+          path: ${{ runner.temp }}/handiham-firmware/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: HandiHam-firmware-error-log-${{ github.run_id }}
+          path: ${{ runner.temp }}/handiham-firmware/*.log
+          if-no-files-found: ignore
+
+  cps:
+    name: Windows CPS installer and tests
+    needs: seed-source
+    if: always() && (needs.seed-source.result == 'success' || needs.seed-source.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.seed-source.outputs.source_ref || github.sha }}
+          persist-credentials: false
+      - run: python3 tools/import_rc2_sources.py
+      - name: Test and package CPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OUT_DIR="$RUNNER_TEMP/handiham-cps"
+          mkdir -p "$OUT_DIR"
+          bash development/cps/Build-RC2.4.sh
+          cd "$OUT_DIR"
+          sha256sum HandiHam-CPS-RC2.4-Setup.exe > HandiHam-CPS-RC2.4-Setup.exe.sha256
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandiHam-CPS-RC2.4-Windows-${{ github.run_id }}
+          path: ${{ runner.temp }}/handiham-cps/
+          if-no-files-found: error
+          retention-days: 30
+
+  web:
+    name: Web CPS and flasher (build only)
+    needs: seed-source
+    if: always() && (needs.seed-source.result == 'success' || needs.seed-source.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.seed-source.outputs.source_ref || github.sha }}
+          persist-credentials: false
+      - run: python3 tools/import_rc2_sources.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test web CPS and flasher
+        working-directory: development/firmware/Source
+        run: |
+          python3 site/tests/fixtures.py build/site-tests
+          node --test site/tests/hhbanks.test.mjs site/tests/editor.test.mjs site/tests/flasher.test.mjs site/tests/codeplug.test.mjs
+      - name: Build web site without automatically installing an unverified binary
+        working-directory: development/firmware/Source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/handiham-web-env"
+          "$RUNNER_TEMP/handiham-web-env/bin/pip" install -r site/requirements.txt
+          "$RUNNER_TEMP/handiham-web-env/bin/python" site/build.py \
+            --out "$RUNNER_TEMP/handiham-web" \
+            --repo-url "https://github.com/$GITHUB_REPOSITORY" \
+            --ref "$(git rev-parse HEAD)/development/firmware/Source"
+          test -f "$RUNNER_TEMP/handiham-web/codeplug/index.html"
+          git rev-parse HEAD > "$RUNNER_TEMP/handiham-web/source-commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandiHam-web-CPS-and-flasher-${{ github.run_id }}
+          path: ${{ runner.temp }}/handiham-web/
+          if-no-files-found: error
+          retention-days: 30

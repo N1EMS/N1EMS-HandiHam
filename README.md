@@ -4,6 +4,13 @@
 
 HandiHam is an accessibility-focused downstream fork for the Baofeng DM-32UV. It is derived from [DM32-nxdn-p25 by lyra XE1POC](https://github.com/donttellmeimcute/DM32-nxdn-p25), which builds on [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) and [Open25-DM32](https://github.com/tylerwatt12/Open25-DM32). The embedded RadioFoundry source is pinned to `e89121e97a314f0ddd0475f848713ba10710d7db`. Upstream history remains intact; the original README is available in the parent repository. The source-license record is preserved in `docs/`.
 
+## Current development and automated builds
+
+- [Development workflow and source layout](development/README.md)
+- [RC2 GitHub Actions builds](https://github.com/N1EMS/N1EMS-HandiHam/actions/workflows/rc2-builds.yml)
+
+The RC2 workflow seeds a directly browseable source tree from the checksummed public source archives on its first successful main-branch run. After that, edit the source under `development/firmware` or `development/cps` rather than changing release archives. Firmware, CPS and web build artifacts are generated on source commits and pull requests. Candidates remain separate from hardware-verified releases.
+
 ## RC2 FastScan / Pager Priority + CPS RC2.4 — December 29, 2026 (public preview)
 
 - **[Download HandiHam CPS RC2.4 for Windows](https://raw.githubusercontent.com/N1EMS/N1EMS-HandiHam/main/releases/cps-rc2.4/HandiHam-CPS-RC2.4-Setup.exe)**
