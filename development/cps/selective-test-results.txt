@@ -1,0 +1,1 @@
+PASS: screenshot alert bytes, all 30 sound/repeat combinations, disabled RIC, 2-/5-tone shared banks, exact firmware C parser, FM conversion, safe RX-only base, inline legacy, preserved opaque tails, invalid settings refusal, TeamTrack exact enable/allowlist keys and safe channel enforcement, byte-identical no-op.

@@ -1,0 +1,4 @@
+cpsSim: save and reboot
+match
+/tmp/tmpm_mwh026/test.bin: channel 1 FM and channel 2 DMR (TG 91, CC 1, TS 1) on 433.4500 MHz, zone 1
+# cpsClientTest PASSED (0 failures)

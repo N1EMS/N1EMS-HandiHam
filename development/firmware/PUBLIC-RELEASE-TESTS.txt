@@ -1,0 +1,48 @@
+make: Entering directory '/workspace/scratch/ed7a7446de1f/public-release/fw/HandiHam-DM32-RC2-FastScan/Source/tests/host'
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -I../../core/pocsag -I../../hal -Werror -o pocsagEmbeddedTimingTest pocsagEmbeddedTimingTest.c ../../core/pocsag/pocsag.c ../../core/pocsag/pocsag_rx.c ../../core/pocsag/pocsag_embedded.c
+./pocsagEmbeddedTimingTest
+1200 baud, invert=0, lost-half=0: messages=1 gaps=0
+1200 baud, invert=0, lost-half=1: messages=1 gaps=1
+1200 baud, invert=1, lost-half=0: messages=1 gaps=0
+1200 baud, invert=1, lost-half=1: messages=1 gaps=1
+512 baud, invert=0, lost-half=0: messages=1 gaps=0
+512 baud, invert=0, lost-half=1: messages=1 gaps=1
+512 baud, invert=1, lost-half=0: messages=1 gaps=0
+512 baud, invert=1, lost-half=1: messages=1 gaps=1
+2400 baud, invert=0, lost-half=0: messages=1 gaps=0
+2400 baud, invert=0, lost-half=1: messages=1 gaps=1
+2400 baud, invert=1, lost-half=0: messages=1 gaps=0
+2400 baud, invert=1, lost-half=1: messages=1 gaps=1
+PASS embedded pager: timestamp jitter does not reset decoder; real sample loss does.
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -I../../hal -Werror -o scanPagerSchedulerTest scanPagerSchedulerTest.c ../../core/radio/scan.c
+./scanPagerSchedulerTest
+PASS scanner/pager scheduler: quiet-only probe, 25/50/75 ms fresh dwell, priority/order preserved, digital carrier protection, dual exclusion and tick wrap.
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -I../../hal -Wshadow -I. -DHH_TEST_SCAN_PAGER=1 -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+	-DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o radioCoreTestScanPager ../../core/air/air_framer.c ../../core/air/air_session.c ../../core/codeplug/codeplug_keys.c ../../core/codeplug/codeplug_records.c ../../core/codeplug/codeplug_tag.c ../../core/codeplug/codeplug_talk.c ../../core/codeplug/zone_edit.c ../../core/codeplug/zone_settle.c ../../core/codeplug/zone_shift.c ../../core/crypto/aes256.c ../../core/crypto/air_nonce.c ../../core/debuglink/debuglink_view_p25.c ../../core/debuglink/debuglink_view_radio.c ../../core/debuglink/dl_fmt.c ../../core/dmr/ambe/ambeFec.c ../../core/dmr/ambe/ambeVoice.c ../../core/dmr/call/dmr_call.c ../../core/dmr/call/dmr_lc.c ../../core/dmr/dmrAes.c ../../core/dmr/dmrAirQueue.c ../../core/dmr/dmrData.c ../../core/dmr/dmrDataService.c ../../core/dmr/dmrLrrp.c ../../core/dmr/dmrPrivacy.c ../../core/dmr/dmr_emergency.c ../../core/dmr/fec/dmrCach.c ../../core/dmr/fec/dmrFec.c ../../core/dmr/sfr.c ../../core/dmr/sfrRunner.c ../../core/dmr/trunk/t3_ms.c ../../core/dmr/trunk/t3_pdu.c ../../core/dmr/trunk/t3_plan.c ../../core/dmr/trunk/t3_sys.c ../../core/dmr/zoneShare.c ../../core/dmr/zoneShareSvc.c ../../core/fec/bch63.c ../../core/fec/conv.c ../../core/fec/gf64.c ../../core/fec/golay.c ../../core/fec/hamming.c ../../core/fec/imbe88.c ../../core/fec/rs63.c ../../core/fec/trellis.c ../../core/hostlink/build_info.c ../../core/hotspot/dmrDataFrame.c ../../core/hotspot/hotspot.c ../../core/hotspot/hotspotData.c ../../core/hotspot/hotspotSfr.c ../../core/hotspot/hotspotUplink.c ../../core/hotspot/mmdvm.c ../../core/input/keyassign.c ../../core/mbe/imbe_dec.c ../../core/mbe/imbe_enc.c ../../core/mbe/imbe_tab.c ../../core/mbe/mbe_dsp.c ../../core/mbe/mbe_est.c ../../core/mbe/mbe_synth.c ../../core/mbe/mbe_tab.c ../../core/p25/p25Voice.c ../../core/p25/p25_aes.c ../../core/p25/p25_call.c ../../core/p25/p25_engine.c ../../core/p25/p25_rx.c ../../core/p25/p25_unit.c ../../core/pocsag/pocsag.c ../../core/pocsag/pocsag_embedded.c ../../core/pocsag/pocsag_inbox.c ../../core/pocsag/pocsag_rx.c ../../core/position/nmea.c ../../core/position/nmea_sky.c ../../core/position/position.c ../../core/radio/battery.c ../../core/radio/beep.c ../../core/radio/mic_gain.c ../../core/radio/morse.c ../../core/radio/pa_keyrun.c ../../core/radio/pa_keyup.c ../../core/radio/pa_sweep.c ../../core/radio/radio_am.c ../../core/radio/radio_bcast.c ../../core/radio/radio_cwid.c ../../core/radio/radio_hotspot.c ../../core/radio/radio_p25.c ../../core/radio/radio_sfr.c ../../core/radio/radio_sm.c ../../core/radio/radio_trunk.c ../../core/radio/radio_trunk_cp.c ../../core/radio/ref_trim.c ../../core/radio/roam.c ../../core/radio/scan.c ../../core/radio/sigtone.c ../../core/radio/tones.c ../../core/radio/tx_limit.c ../../core/radio/vibe.c ../../core/settings/settings.c ../../core/storage/storage.c ../../core/ui/fmt.c ../../core/ui/i18n.c ../../core/ui/ui_svc_data.c ../../core/ui/ui_svc_emergency.c ../../core/ui/ui_svc_position.c ../../core/ui/ui_svc_radio.c ../../core/ui/ui_svc_storage.c radioCoreTest.c sim/codeplug_copy_stub.c sim/dmr_sim_modem.c sim/sim_flash.c -lm
+../../core/p25/p25_engine.c:167:1: warning: missing initializer for field ‘rx_chunk’ of ‘air_session_ops_t’ [-Wmissing-field-initializers]
+  167 | static const air_session_ops_t ops = { tx_fill, NULL };
+      | ^~~~~~
+In file included from ../../core/p25/p25_engine.h:13,
+                 from ../../core/p25/p25_engine.c:5:
+../../core/p25/../air/air_session.h:35:16: note: ‘rx_chunk’ declared here
+   35 |         void (*rx_chunk)(const air_chunk_t *chunk, void *ctx);
+      |                ^~~~~~~~
+../../core/radio/radio_sm.c:11529:17: warning: ‘hh_ui_at’ defined but not used [-Wunused-variable]
+11529 | static uint32_t hh_ui_at;
+      |                 ^~~~~~~~
+../../core/radio/radio_sm.c:11528:13: warning: ‘hh_ui_speech’ defined but not used [-Wunused-variable]
+11528 | static char hh_ui_speech[96];
+      |             ^~~~~~~~~~~~
+./radioCoreTestScanPager --scan-pager
+Radio state machine: 35 checks, PASS (quiet boundary, record reads, active call, real PCM paging/sync priority, PTT takeover, dispatch response, dual pager, restore failure).
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -Werror -o pocsagRC1Test pocsagRC1Test.c ../../core/pocsag/pocsag.c ../../core/pocsag/pocsag_rx.c
+./pocsagRC1Test
+PASS RC1: 5/51-byte flags, 512/1200/2400 actual 8 kHz PCM, both polarities and four clock phases, all-RIC tone-only, selective filtering, text, and interrupted address rejection.
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -Werror -o pocsagDualWatchTest pocsagDualWatchTest.c ../../core/pocsag/pocsag.c
+./pocsagDualWatchTest
+POCSAG dual-watch: late preamble, sync, RIC/text, bounded noise and resume passed at 512/1200/2400 baud.
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -o pocsagBanksTest pocsagBanksTest.c
+./pocsagBanksTest
+PASS: 60 slots; all 8 bank masks; exact RIC, sound and label matching; malformed records refused; CPS binary interoperability.
+make: Leaving directory '/workspace/scratch/ed7a7446de1f/public-release/fw/HandiHam-DM32-RC2-FastScan/Source/tests/host'
+Host tests passed; no target image built or flashed.

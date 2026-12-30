@@ -1,0 +1,104 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 lyra XE1POC (changes) -->
+
+# NXDN in the codeplug
+
+The stored records of NXDN conventional channels, on the generic layer of [channel-modes.md](channel-modes.md).
+Little endian throughout. The firmware's codec is `core/nxdn/nxdn_codeplug.c` (`CONFIG_NXDN`). The radio core runs a
+channel of kind 4 where the build has `CONFIG_NXDN` and the board's air interface carries NXDN at either rate
+([nxdn.md](nxdn.md) 6); elsewhere it is parked ([channel-modes.md](channel-modes.md) 6).
+
+| Id | Kind | System type |
+|---|---|---|
+| 4 | NXDN conventional | none |
+| 8 | NXDN conventional voice scrambler | none |
+
+## 1. Radio-wide record (kind 4)
+
+Key 0x0A00 + 4 ([channel-modes.md](channel-modes.md) 5.5):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | Unit ID, 1 to 65519; 0, absent or out of range = the radio's DMR ID where it is 1 to 65519, else 1 |
+
+A channel's own unit ID is the record's per-channel DMR ID, where it is 1 to 65519; the narrowest one set counts. IDs
+above 65519 are special (TS 1-B) and never a radio's. The VFO keeps its own unit ID ([nxdn.md](nxdn.md) 6.2).
+
+## 2. Conventional channel (kind 4)
+
+The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit allowed. The parameter block:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Bits 0-1 squelch: 0 RAN (every call of the RX RAN), 1 selective (2.1); 2 and 3 read as RAN. Bit 2: 4800 bit/s; clear: 9600 bit/s. Bits 3-7: 0 |
+| 1 | 1 | RX RAN, 0 to 63; 0 = every RAN (TS 1-B 4.1.7.1). Above 63 reads as 0 |
+| 2 | 1 | TX RAN: bit 7 set = bits 5-0 hold it (0 to 63); clear = the RX RAN, 1 when the RX RAN is 0. Bit 6: 0, set reads as clear |
+| 3 | 1 | Bit 0: AES-256 on ([air-encryption.md](air-encryption.md) 3): the channel sends encrypted and plays calls encrypted with its key. Bits 1-7: 0 |
+| 4 | 1 | Key ID, 0 to 63, of the key in the radio's keyring; read only with bit 0 of byte 3 set |
+| 5-11 | 7 | Type-C trunking: trunked, follow every group, the channel plan ([nxdn-trunking.md](nxdn-trunking.md) 4). Shorter blocks are conventional; the radio writes octet 5 and keeps 6-11 |
+
+A zeroed block, or none, is 9600 bit/s, RAN squelch, every RAN received and RAN 1 sent; with the tag's flag bit 0
+clear, receive only. Both rates use 12.5 kHz channel settings ([nxdn.md](nxdn.md) 9). A block shorter than 5 octets (an
+older codeplug) reads as clear.
+
+The base record carries:
+
+| Record field | Use |
+|---|---|
+| Name, RX and TX frequency, power, TX time-out, scan skip | As any channel |
+| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, an ID out of range = group 1. None: a conventional channel sends a RAN-only call with Null Group ID (0, NXDN TS 1-B 8.1.1.1). A trunked channel uses its RX list or group 1 |
+| Per-channel DMR ID | This radio's unit ID on the channel where 1 to 65519; else the radio-wide one (1) |
+| RX group list | Conventional NXDN keeps the stored list. Type-C uses the first group in the list when the TX contact is blank |
+| Mode, receive only | DMR, receive only, always (the safe stand-in) |
+
+There is no talkaround setting: NXDN frames are inbound either way ([nxdn.md](nxdn.md) 6.2). The record's direct-mode
+bit is kept and not read.
+
+### 2.1 Selective squelch
+
+Of the calls on the RX RAN, selective plays:
+
+| Call | Played |
+|---|---|
+| A group call to the channel's group | yes |
+| A call to 65535 (all) | yes |
+| A unit call to this radio's unit ID | yes |
+| Anything else | no: shown as another group, not played |
+
+On a channel whose contact is a private one or the all-call contact, or that has no contact, selective plays calls to
+all and unit calls to this radio. A channel with no contact also plays RAN-only group calls. RAN squelch plays every call of the RAN.
+
+On a stored conventional NXDN48 channel with selective squelch, Quick > TG also selects the receive group for the
+temporary call. Clearing the temporary change restores the stored filter.
+
+### 2.2 Writing from the radio
+
+An NXDN channel the radio saves (the VFO in NXDN stored as a channel, a mode changed for now made permanent) is
+written as [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of
+kind 4 with no system, transmit allowed from the channel and a full parameter block from the NXDN settings: the rate,
+the RX and TX RAN, and the squelch selective where the settings name a group to hear, else RAN. Its contact is the
+stored contact of the talk target, if any (else none: RAN only). The settings' unit ID and emergency bit are not
+stored. Editing a channel that is NXDN already rewrites its record and lets the tag follow, the block kept byte for
+byte; a copy at another number takes the source's tag. When the channel editor changed the RAN or the rate
+([ui.md](ui.md) 2.1), the record is written as the safe stand-in and the tag follows it, then the edited block (its
+squelch as read) is written over the front of the tag's ([channel-modes.md](channel-modes.md) 2.4): the system, the
+fallback, the other flags and any later bytes of the block stay, and under a tag with the base-record flag the
+record keeps its own mode. A copy takes its source's tag first. A plain channel in NXDN takes the edited block in place of the settings'.
+
+## 3. Sharing
+
+A zone share carries an NXDN channel's tag as it is ([zone-share.md](zone-share.md) 4.2). The key itself stays in the
+radio's keyring. Provision the same key on the receiving radio before transmitting.
+
+## 4. 15-bit voice scrambler (kind 8)
+
+Kind 8 uses the same rate, squelch and RAN bytes (0–2) as kind 4. Byte 3 is 0x02 and byte 4 is the key ID 0–63.
+This is conventional voice only. An absent or malformed block, a Type-C flag, or a missing key blocks transmission.
+Kind 4's AES-256 and Type-C fields retain their existing meanings. The kind 8 tag uses a DMR receive-only base record.
+Firmware without `CONFIG_NXDN_SCRAMBLER` parks kind 8 and refuses PTT. Readers without tag support see receive-only DMR.
+
+The keyring's traffic record uses system 0xFF, algorithm 1, a key ID 0–63 and a two-byte little-endian seed 1–32767.
+IDs are unique within the algorithm. Conventional RX chooses the key announced in the call; TX uses the channel's
+selected key. Clear conventional voice and AES-256 retain their own receive paths. See [nxdn.md](nxdn.md) for the call
+protocol.

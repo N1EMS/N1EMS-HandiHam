@@ -1,0 +1,10 @@
+PASS: R15/R16/RC1 identity; all three rates, long and short dedicated 512 tag, legacy write guard, invalid flag refusal, 512 background baud key, dedicated baud validation, modes, contacts/zones/groups/banks/APRS, opaque KV retention, no-op byte equality, duplicate/deletion/newer-setting refusal, protected DM32 delta planning.
+PASS: legacy RIC / alert migration, 60 slots, bank mask, labels, dedicated bank sharing, RC2 gate, strict labels, unsupported record preservation, unrelated bytes, no-op equality.
+PASS: independent global P25/DMR identities; fallback; reserved ID rejection; mode record opaque tail; channel overrides and clear; unrelated byte preservation; all supported firmware target gates.
+PASS: screenshot alert bytes, all 30 sound/repeat combinations, disabled RIC, 2-/5-tone shared banks, exact firmware C parser, FM conversion, safe RX-only base, inline legacy, preserved opaque tails, invalid settings refusal, TeamTrack exact enable/allowlist keys and safe channel enforcement, byte-identical no-op.
+PASS: DTMF/general/channel additions, NAC hex 316, no-op, multi-delete, references, TX inhibit, duplicate/reorder/renumber, fixed paging banks, offline import identity/opaque preservation, legacy firmware refusal.
+PASS: firmware header/board/size/hash/manifest, local stock source validation, codec-slot and bootloader boundaries, backup-before-write, abort-on-backup-failure, wrong-radio refusal, codec and version verification.
+Verified PE payload: 231 files 12256861 bytes SHA256 083e04f236c97d105c60c5028f90e98d653b7da7edb500159db88a34d2fd2964
+083e04f236c97d105c60c5028f90e98d653b7da7edb500159db88a34d2fd2964  /workspace/scratch/4798a9da4465/HandiHam-CPS-RC2.2-Setup.exe
+
+Installer created: /workspace/scratch/4798a9da4465/HandiHam-CPS-RC2.2-Setup.exe

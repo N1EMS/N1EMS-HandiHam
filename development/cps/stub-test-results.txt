@@ -1,0 +1,3 @@
+stubtool self-test PASSED (0 failures)
+FAIL: dumps are refused inside this git tree
+f4stub self-test FAILED (1 failure)

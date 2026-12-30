@@ -1,0 +1,1 @@
+The redundant recovered/base copy of the previous runtime and app is omitted. The current complete payload, launcher template, packer, notices and build tests are included. No private codeplug is included.

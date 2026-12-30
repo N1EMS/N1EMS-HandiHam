@@ -1,0 +1,9 @@
+PASS: test_native.py
+PASS: test_subscriber_id.py
+PASS: test_paging_banks.py
+PASS: test_records_rc22.py
+PASS: test_selective.py rc2-radio_sm-reference.c
+PASS: test_firmware.py
+PASS: test_conversion_editor.py (actual 56-channel converted codeplug; independent tone, NAC, ID, contact, group and TX edits; unrelated records preserved; no-op round-trip; every decoded channel field listed once).
+PASS: PE payload and embedded checksum verification.
+Not performed: Windows Forms runtime/accessibility testing or actual radio RF/read/write testing.

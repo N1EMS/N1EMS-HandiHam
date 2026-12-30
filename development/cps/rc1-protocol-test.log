@@ -1,0 +1,19 @@
+make: Entering directory '/workspace/scratch/4798a9da4465/rc1/Source/tests/host'
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -I../../hal -I. -Wshadow -DCONFIG_TFTP=0 -o cpsSim cpsSim.c ../../core/cps/cps_openfw.c ../../core/codeplug/codeplug.c ../../core/codeplug/codeplug_kv.c ../../core/codeplug/codeplug_tag.c ../../core/settings/settings.c ../../core/storage/storage.c sim/sim_flash.c ../../core/cps/cps_fast.c ../../core/cps/cps_lz4.c ../../core/debuglink/dl_frame.c ../../core/debuglink/debuglink_iddb.c ../../core/codeplug/dmr_iddb.c
+python3 -B cpsClientTest.py
+cpsSim: save and reboot
+match
+/tmp/tmp3jt4pe28/test.bin: channel 1 FM and channel 2 DMR (TG 91, CC 1, TS 1) on 433.4500 MHz, zone 1
+# cpsClientTest PASSED (0 failures)
+python3 -B cpsFastClientTest.py
+# full read: 13 blocks moved, 2263 bytes on the wire in 18 requests (the qdmr regions in 32-byte CPS reads: about 168861 bytes)
+match
+wrote /tmp/tmp9lwfcxco/img.bin: 1 block(s), 747 stream bytes, 0.1 s
+read /tmp/tmp9lwfcxco/out.bin: 1 block(s) moved, 446 bytes on the wire, 0.0 s
+# cpsFastClientTest PASSED (0 failures)
+python3 -B iddbLookupClientTest.py
+# format N: 17500 records read, 180 looked up, 3 misses
+# format C: 180 records read, 180 looked up, 3 misses
+# iddb_write: 600 synthetic records in formats N and C, put and restored
+iddbLookupClientTest: ok
+make: Leaving directory '/workspace/scratch/4798a9da4465/rc1/Source/tests/host'

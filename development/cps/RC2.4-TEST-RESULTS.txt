@@ -1,0 +1,5 @@
+PASS: test_native.py
+PASS: test_records_rc22.py
+Prior fixture-based conversion and membership tests passed; private fixture
+and fixture-specific test scripts are intentionally not distributed.
+No Windows Forms runtime or hardware radio test performed.

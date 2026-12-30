@@ -1,0 +1,25 @@
+RC2 FastScan / Pager Priority host verification, 2026-12-29
+PASS: existing RC1 512/1200/2400 PCM decode, both polarities, RIC filtering,
+tone/text, malformed/truncated address, legacy/new config flags.
+PASS: existing 60-RIC bank parser and mask, alerts/labels, malformed record.
+PASS: existing dual-watch initial acquisition, preamble and noise bounds.
+PASS: embedded modem timestamp jitter and a dropped 256-sample block,
+all three baud rates, both polarities.
+PASS: fast scan scheduler, quiet-only boundary, 25/50/75 ms fresh dwell,
+priority/order preservation, digital signal protection and tick wrap.
+PASS: fixed-rate wake slots and missed slot coalescing, late preamble,
+continuous sync beyond 12 seconds, lost-sync/stalled-tap watchdog.
+PASS: fake-board radio-state machine tests, including quiet hop,
+one channel read, active-call protection, invalid optional All Call bank,
+failed restoration blocks PTT, deliberate PTT returns to the scan origin.
+Target C-SKY compile, link, stack-check and actual radio/RF tests NOT RUN.
+PASS: 35 integrated fake-board radio-core checks, including production PCM
+decode of RIC 123458 tone-only under All Call; 15 seconds of valid batch
+sync holds the receiver without scan hops or TX; stalled tap returns to voice.
+PASS: PTT interrupted valid sync and keyed only the selected voice channel;
+five-second dispatch window, incoming response extends it, paging resumes.
+PASS: dedicated pager dual-watch PTT takeover and protected reply window.
+Existing host compiler warnings in P25 and unused UI code are unrelated to
+the scan/pager changes. No target compiler or physical radio was available.
+PASS: host syntax check of radio_sm.c with P25/NXDN/YSF/D-STAR/AIR/APRS/MDC
+and dual watch enabled. PASS: links in both modified documentation files.

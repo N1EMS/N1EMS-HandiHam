@@ -1,0 +1,1 @@
+PASS: R15/R16/RC1 identity; all three rates, long and short dedicated 512 tag, legacy write guard, invalid flag refusal, 512 background baud key, dedicated baud validation, modes, contacts/zones/groups/banks/APRS, opaque KV retention, no-op byte equality, duplicate/deletion/newer-setting refusal, protected DM32 delta planning.

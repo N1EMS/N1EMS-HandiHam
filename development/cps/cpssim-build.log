@@ -1,0 +1,3 @@
+make: Entering directory '/workspace/scratch/4798a9da4465/r16/Source/tests/host'
+cc -std=gnu99 -Wall -Wextra -Wno-unused-parameter -g   -I../../core -I../../drivers -Iout/gen '-D__attribute__(x)='   -I../../hal -I. -Wshadow -DCONFIG_TFTP=0 -o cpsSim cpsSim.c ../../core/cps/cps_openfw.c ../../core/codeplug/codeplug.c ../../core/codeplug/codeplug_kv.c ../../core/codeplug/codeplug_tag.c ../../core/settings/settings.c ../../core/storage/storage.c sim/sim_flash.c ../../core/cps/cps_fast.c ../../core/cps/cps_lz4.c ../../core/debuglink/dl_frame.c ../../core/debuglink/debuglink_iddb.c ../../core/codeplug/dmr_iddb.c
+make: Leaving directory '/workspace/scratch/4798a9da4465/r16/Source/tests/host'

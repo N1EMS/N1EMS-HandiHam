@@ -1,0 +1,1 @@
+PASS: firmware header/board/size/hash/manifest, local stock source validation, codec-slot and bootloader boundaries, backup-before-write, abort-on-backup-failure, wrong-radio refusal, codec and version verification.
