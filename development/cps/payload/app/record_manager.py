@@ -10,7 +10,7 @@ def empty_r(r,sec):
     return (r['Enabled']=='No' if sec=='Paging RICs' else r['Type']=='Disabled' if sec=='Selective Call' else r['Allowed channel']=='None' if sec=='TeamTrack' else False)
 def fresh(r,sec):
     z=copy.deepcopy(r)
-    if sec=='Paging RICs':z.update(Enabled='No',RIC='',Label='',Sound=c.SOUNDS[0],Repeat='Default')
+    if sec=='Paging RICs':z.update(Enabled='No',RIC='',Label='',Sound=c.SOUNDS[0],Repeat='Default',**{k:c.PAGER_FORMATS[0] for k in c.PAGER_FORMAT_FIELDS})
     elif sec=='Selective Call':z=dict(Slot=r['Slot'],**c.sel_fields(b''))
     elif sec=='TeamTrack':z['Allowed channel']='None'
     return z
@@ -225,7 +225,7 @@ def import_codeplug(live,source,version):
     for lo,hi in ranges:b[lo:hi]=source[lo:hi]
     # Source programming-related KV families only; radio-wide identity, device settings and opaque live keys untouched.
     def managed(k):
-        return k in range(1,7) or k in (0xd0,0xd1,c.PAGER_KEY,c.SELKEY) or 0xd2<=k<=0xdb or 0x20<=k<=0x5a or 0x100<=k<0xa00 or 0xb00<=k<0x2000
+        return k in range(1,7) or k in (0xd0,0xd1,c.PAGER_KEY,c.PAGER_FORMAT_KEY,c.SELKEY) or 0xd2<=k<=0xdb or 0x20<=k<=0x5a or 0x100<=k<0xa00 or 0xb00<=k<0x2000
     merged={k:v for k,v in ld.items() if not managed(k)}
     merged.update({k:v for k,v in sd.items() if managed(k)})
     # Preserve unknown source records by rejecting if they could be needed but not understood.

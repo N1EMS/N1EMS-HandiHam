@@ -40,3 +40,20 @@ try:c.validate_target(x,'RC2')
 except ValueError:pass
 else:raise AssertionError('Invalid record accepted')
 print('PASS: legacy RIC / alert migration, 60 slots, bank mask, labels, dedicated bank sharing, RC2 gate, strict labels, unsupported record preservation, unrelated bytes, no-op equality.')
+
+# RC2P independent CAP-keyed per-function format record.
+b=c.blank();v=c.view(b)
+v['Paging RICs'][0].update(Enabled='Yes',RIC='13001',**{'Format F0':'Alphanumeric','Format F1':'Numeric','Format F2':'Tone only'})
+x=c.replacement(b,v);w=c.view(x)
+assert w['Paging RICs']==v['Paging RICs']
+assert c.kvread(x)[1][c.PAGER_FORMAT_KEY]==bytes([1,0xc9,0x32,0,0x39])
+assert c.replacement(x,w)==x
+assert c.firmware_version({'radio_type':6,'git':'HHRC2P-dirty'})=='RC2P'
+c.validate_target(x,'RC2P')
+try:c.validate_target(x,'RC2')
+except ValueError as e:assert 'RC2P' in str(e)
+else:raise AssertionError('Old RC2 accepted format overrides')
+for k in c.PAGER_FORMAT_FIELDS:w['Paging RICs'][0][k]=c.PAGER_FORMATS[0]
+y=c.replacement(x,w);assert c.PAGER_FORMAT_KEY not in c.kvread(y)[1]
+c.validate_target(y,'RC2')
+print('PASS: CAP 13001 per-function format round-trip, legacy firmware write refusal and reset to default.')

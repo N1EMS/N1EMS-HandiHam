@@ -61,18 +61,24 @@ static inline bool pocsag_watch_done(pocsag_watch_clock_t *c,uint32_t baud,uint3
 // A dedicated dual-watch pager visit has a longer empty dwell than a
 // background probe. Once a preamble appears, allow a full preamble plus
 // sync from that observation, not from the start of the visit.
-static inline bool pocsag_dual_hold(uint32_t baud, uint32_t age,
+static inline bool pocsag_visit_hold(uint32_t baud, uint32_t age, uint32_t empty_dwell,
                                    bool locked, bool had_sync, bool carrier,
                                    bool preamble, uint32_t preamble_age)
 {
  if (locked) return true;
  if (had_sync) return false;
- if (age < 650u) return true;
+ if (age < empty_dwell) return true;
  if (baud != 2400u && baud != 512u) baud = 1200u;
  const uint32_t acquire = (608000u + baud - 1u) / baud + 160u;
  // The carrier or a spurious alternating pattern must not hold forever.
  if (age >= 2500u) return false;
  return (preamble && preamble_age < acquire) ||
-        (carrier && age < 650u + acquire);
+        (carrier && age < empty_dwell + acquire);
+}
+static inline bool pocsag_dual_hold(uint32_t baud, uint32_t age,
+                                   bool locked, bool had_sync, bool carrier,
+                                   bool preamble, uint32_t preamble_age)
+{
+ return pocsag_visit_hold(baud,age,650u,locked,had_sync,carrier,preamble,preamble_age);
 }
 #endif

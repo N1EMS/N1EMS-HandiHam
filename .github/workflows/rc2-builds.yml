@@ -144,13 +144,13 @@ jobs:
           set -euo pipefail
           export OUT_DIR="$RUNNER_TEMP/handiham-cps"
           mkdir -p "$OUT_DIR"
-          bash development/cps/Build-RC2.5.sh
+          bash development/cps/Build-RC2.6.sh
           cd "$OUT_DIR"
-          sha256sum HandiHam-CPS-RC2.5-Setup.exe > HandiHam-CPS-RC2.5-Setup.exe.sha256
+          sha256sum HandiHam-CPS-RC2.6-Setup.exe > HandiHam-CPS-RC2.6-Setup.exe.sha256
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: HandiHam-CPS-RC2.5-Windows-${{ github.run_id }}
+          name: HandiHam-CPS-RC2.6-Windows-${{ github.run_id }}
           path: ${{ runner.temp }}/handiham-cps/
           if-no-files-found: error
           retention-days: 30

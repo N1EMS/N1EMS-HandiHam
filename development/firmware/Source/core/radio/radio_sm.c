@@ -25,7 +25,7 @@
 #include "pocsag/pocsag_inbox.h"
 #include "hal_time.h"
 static hh_pager_t pager;
-#if CONFIG_DUAL_WATCH
+#if CONFIG_SCAN
 static uint32_t dual_pager_started, dual_pager_preamble_at, dual_pager_syncs, dual_pager_sync_at;
 static bool dual_pager_preamble;
 #endif
@@ -38,6 +38,8 @@ static uint8_t pager_alerts[10];
 static bool pager_all;
 static uint8_t pager_bank_raw[HH_PAGER_BANK_BYTES];
 static bool pager_bank_present, pager_bank_valid, pager_use_banks;
+static uint8_t pager_formats[HH_PAGER_FORMAT_BYTES];
+static unsigned pager_formats_len;
 static bool bpw_active, bpw_enabled, bpw_restore_failed;
 static bool teamtrack_enabled;
 static uint16_t teamtrack_channels[10];
@@ -530,6 +532,8 @@ static void kv_load(radio_sm_t *sm, uint32_t now_ms)
  int bn=codeplug_kv_get(HH_PAGER_BANK_KEY,pager_bank_raw,sizeof pager_bank_raw);
  pager_bank_present=bn>=0;
  pager_bank_valid=hh_pager_banks_valid(pager_bank_raw,bn);
+ int fmtlen=codeplug_kv_get(HH_PAGER_FORMAT_KEY,pager_formats,sizeof pager_formats);
+ pager_formats_len=pocsag_formats_valid(pager_formats,fmtlen)?(unsigned)fmtlen:0u;
  for(unsigned i=0;i<10;i++) {
   bpw_cap[i]=bpw_key(0x30+i,2097152u);
   bpw_alert[i]=bpw_key(0x40+i,0);
@@ -1185,7 +1189,10 @@ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *d
  if (!match && !pager_all && cap!=200 && cap!=216) return;
  static char page_text[HH_INBOX_TEXT_MAX + 2];
 
-    const bool tone_only = pocsag_tone_page(bits, truncated);
+    const pocsag_format_t fmt=pocsag_format_for(pager_formats,pager_formats_len,cap,fn);
+    const bool tone_only = pocsag_tone_page(bits, truncated) ||
+                           (fmt==POCSAG_FORMAT_TONE && bits && !truncated);
+    if (fmt==POCSAG_FORMAT_TONE && truncated) return;
     // Only an address followed by a valid terminating word qualifies.
     // Loss of sync immediately after an address must not create a false alert.
     if (!bits && !tone_only) return;
@@ -1196,7 +1203,7 @@ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *d
         memcpy(page_text+length, "Tone only", sizeof "Tone only");
         length += sizeof "Tone only" - 1u;
     } else {
-        length = pocsag_text(data, bits, fn == 0, page_text, sizeof page_text);
+        length = pocsag_message_text(data,bits,fn,fmt,page_text,sizeof page_text);
         if (!truncated && length<=HH_INBOX_TEXT_MAX &&
             hh_clock_page_sync(cap,page_text,match,hal_millis())) return;
         /* DAPNET time frames retain their no-alert behavior. */
@@ -1207,11 +1214,11 @@ static void pager_message(void *ctx, uint32_t cap, unsigned fn, const uint8_t *d
     if (!match && !pager_all) return;
     sm->view.pager_cap = cap;
     sm->view.pager_count++;
-    if (tone_only) {
-        memcpy(sm->view.pager_text,page_text,length+1u);
-    } else {
-        pocsag_text(data,bits,fn==0,sm->view.pager_text,sizeof sm->view.pager_text);
-    }
+    // Decode once: the home preview and inbox must show the same text.
+    unsigned preview=length;
+    if(preview>=sizeof sm->view.pager_text) preview=sizeof sm->view.pager_text-1u;
+    memcpy(sm->view.pager_text,page_text,preview);
+    sm->view.pager_text[preview]=0;
     hh_inbox_add(cap, fn, page_text,
                  hal_millis(),
                  truncated ||
@@ -1439,7 +1446,7 @@ static bool tune(radio_sm_t *sm, uint32_t now_ms)
         }
         // Decode all addresses; filter complete messages against the configured CAP list.
 		if (valid) sm->view.pager_on = hh_pager_start(&pager, board.baseband, baud, 0, cap, true, pager_message, sm);
-#if CONFIG_DUAL_WATCH
+#if CONFIG_SCAN
         dual_pager_started = hal_millis();
         dual_pager_syncs = 0;
         dual_pager_sync_at = dual_pager_started;
@@ -5088,7 +5095,7 @@ static bool scan_listens(const channel_t *ch, uint16_t number, bool dual)
 {
 	(void)number;
 	if (ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG)
-		return dual && CONFIG_AIR && board.baseband && ch->mode == RADIO_MODE_POCSAG && !parked(ch);
+		return (dual || number != 0) && CONFIG_AIR && board.baseband && ch->mode == RADIO_MODE_POCSAG && !parked(ch);
 	if (parked(ch) || ch->kind == CODEPLUG_KIND_P25_TRUNK || ch->kind == CODEPLUG_KIND_DMR_TRUNK) {
 		return false;
 	}
@@ -6044,7 +6051,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 #endif
 #if CONFIG_AIR && CONFIG_BEEP
  if (pager_initial_audio && !beep_busy()) pager_initial_audio = false;
- if (pager_initial_audio || (pager_pending && !beep_busy() && !beep_shared_now() && sm->view.state == RS_IDLE)) {
+ if (pager_initial_audio || (pager_pending && !pager.rx.decoder.locked && !beep_busy() && !beep_shared_now() && sm->view.state == RS_IDLE)) {
   scan_publish(sm);
   return;
  }
@@ -6063,7 +6070,11 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
    return;
   }
  }
- if (sc->kind == SCAN_DUAL && sm->view.ch.mode == RADIO_MODE_POCSAG) {
+#endif
+#if CONFIG_AIR
+ // Both zone scan and dual watch must hold a dedicated paging memory
+ // on preamble or sync. Never run the short analog voice dwell here.
+ if (sm->view.ch.mode == RADIO_MODE_POCSAG) {
   // Consume queued discriminator samples before deciding to retune.
   // Measure the acquisition window from actual pager start, after RF settling.
   unsigned samples = hh_pager_poll(&pager);
@@ -6081,13 +6092,16 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
   }
   bool carrier = scan_carrier_heard(sm, st, now_ms);
   if (sm->view.monitor ||
-      (pager.active && pocsag_dual_hold(pager.rx.baud, clock - dual_pager_started,
+      (pager.active && pocsag_visit_hold(pager.rx.baud, clock - dual_pager_started,
+       sc->kind==SCAN_DUAL?650u:pocsag_watch_probe_ms(pager.rx.baud),
        d->locked, d->syncs != 0u, carrier, dual_pager_preamble,
        clock - dual_pager_preamble_at))) {
    scan_publish(sm);
    return;
   }
+#if CONFIG_DUAL_WATCH
   sm->dual_peek = false;
+#endif
   scan_step(sm, now_ms);
   return;
  }
@@ -8550,7 +8564,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	if (scan_on(&sm->scan)) {
 		// On a signal: talk back on it. Still searching: back to the start channel
-		bool on_signal = sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
+		bool on_signal = sm->view.ch.mode != RADIO_MODE_POCSAG &&
+                    (sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME);
 		scan_stop(sm, !on_signal, now_ms);
 	}
 #endif
@@ -11488,7 +11503,7 @@ static bool bpw_tick(radio_sm_t *sm,uint32_t now,bool scan_boundary)
      sm->view.bcast || now-bpw_last<25u || !pocsag_watch_due(&bpw_clock,now) ||
      !foreground_ok ||
      (sm->view.state!=RS_IDLE && !(sm->view.ch.mode==RADIO_MODE_FM && !scan_boundary && !bpw_smart && sm->view.state==RS_RX)) ||
-     bpw_freq<400000000u || bpw_freq>480000000u) return false;
+     !board_in_band(bpw_freq,false) || radio_listen_band(bpw_freq)) return false;
 #if CONFIG_BEEP
  if (beep_busy() || beep_shared_now() || pager_pending) return false;
 #endif
@@ -11555,6 +11570,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
  if (sm->view.ch.mode == RADIO_MODE_POCSAG) {
   switch (req->type) {
   case RREQ_MODE: case RREQ_PTT: case RREQ_VFO_SET: case RREQ_VFO_STEP:
+#if CONFIG_SCAN
+  case RREQ_SCAN:
+#endif
   case RREQ_VOLUME: case RREQ_VOLUME_OVERRIDE: case RREQ_VOLUME_HOLD:
   case RREQ_BEEP: case RREQ_POWER_OFF: case RREQ_STANDBY:
   case RREQ_VFO: case RREQ_ZONE: case RREQ_ZONE_POS: case RREQ_CH_STEP:
@@ -13401,7 +13419,8 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
     }
     if ((pager_pending || (pager_repeating && (int32_t)(now_ms - pager_due) >= 0))
         && !sm->standby && !sm->power_off_req && !sm->ptt
-        && sm->view.state == RS_IDLE && !beep_busy() && !beep_shared_now()) {
+        && sm->view.state == RS_IDLE && !beep_busy() && !beep_shared_now()
+        && (!pager.active || !pager.rx.decoder.locked)) {
         pager_initial_audio = pager_pending;
         beep_play((beep_t)(BEEP_PAGER_1 + pager_last_alert), pager_repeat_gain, false);
         pager_pending = false;

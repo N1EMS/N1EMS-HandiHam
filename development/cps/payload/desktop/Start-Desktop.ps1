@@ -38,7 +38,7 @@ $script:tabs=[ordered]@{
  'DTMF Contacts'=@('Slot','Name','Code')
  'APRS'=@('Slot','Name','SSID','TX MHz','Path 1','Path 2','Latitude','Longitude','Fixed position','300 baud','QSY','Silent','Ambiguity','Symbol table','Symbol','Comment')
  'Background Paging'=@('Enabled','Frequency MHz','Baud','Monitor all','Repeat','Volume %','Smart watch','Bank 1','Bank 2','Bank 3')
- 'Paging RICs'=@('Slot','Bank','Enabled','RIC','Label','Sound','Repeat')
+ 'Paging RICs'=@('Slot','Bank','Enabled','RIC','Label','Sound','Repeat','Format F0','Format F1','Format F2','Format F3')
  'TeamTrack'=@('Slot','Allowed channel')
  'Selective Call'=$selCols
  'Inline SelCall'=$selCols
@@ -53,7 +53,7 @@ $hints=@{
  'DTMF Contacts'='DTMF memories 1–63. Enter 1–16 digits, A–D, * or #.'
  'APRS'='APRS configurations 1–8; select the corresponding configuration slot on a channel. Use CALL-SSID for paths and decimal coordinates.'
  'Background Paging'='Background paging: 512 / 1200 / 2400. Enable any combination of three RIC banks on this frequency. All call bypasses RIC filtering.'
- 'Paging RICs'='RC2: 3 banks of 20 RICs (60 total). Enable a slot, enter RIC 0–2097151, optional label (15 characters), sound and repeat. Label appears on tone-only pages. Upgrade firmware before writing expanded banks.'
+ 'Paging RICs'='RC2: 3 banks of 20 RICs (60 total). Enable a slot, enter RIC 0–2097151, optional label (15 characters), sound and repeat. Label appears on tone-only pages. Format F0–F3: Function default retains old decoding; select Alphanumeric for text sent on F0 (e.g. RIC 13001). Overrides require RC2P firmware.'
  'TeamTrack'='Enable TeamTrack on the Radio tab. Choose up to ten transmit-enabled amateur simplex FM memories. On the radio, select that memory, then Join channel team. Direct APRS only; no digipeater path.'
  'Selective Call'='Select 2-tone or 5-tone; enter matching comma-separated frequencies (Hz) and durations (ms). Assign banks on the Channels tab (mode SelCall). Optional all-call: 300–3000 Hz, 6–30 seconds. TX is opt-in.'
  'Inline SelCall'='Older per-channel tone records. Slot is the channel number. Edit the existing sequence here, or assign shared banks on Channels. No new inline rows.'
@@ -62,7 +62,7 @@ $hints=@{
 $form=New-Object Windows.Forms.Form
 $form.Icon=New-Object Drawing.Icon((Join-Path $root 'desktop\HandiHam-DM32-Caduceus.ico'))
 $form.ShowIcon=$true
-$form.Text='HandiHam CPS | DM32UV RC2.5 | CPS and Firmware Flasher'
+$form.Text='HandiHam CPS | DM32UV RC2.6 | CPS and Firmware Flasher'
 $form.StartPosition='CenterScreen'
 $form.Width=1240;$form.Height=800;$form.MinimumSize=New-Object Drawing.Size(850,560)
 $form.AutoScaleMode='Dpi';$form.Font=New-Object Drawing.Font('Segoe UI',$script:uiFont)
@@ -118,6 +118,7 @@ foreach($section in $script:tabs.Keys){
   $choices=$null
   if($column -eq 'Baud' -and $section -in @('Background Paging','Channels')){$choices=if($section -eq 'Background Paging'){@('512','1200','2400')}else{@('','512','1200','2400','Invalid')}}
   elseif($column -eq 'Sound' -or $column -eq 'All-call sound'){$choices=$sounds}
+  elseif($section -eq 'Paging RICs' -and $column -like 'Format F?'){$choices=@('Function default','Alphanumeric','Numeric','Tone only')}
   elseif($section -eq 'Paging RICs' -and $column -eq 'Repeat'){$choices=@('Default','Yes','No')}
   elseif($section -in @('Selective Call','Inline SelCall') -and $column -eq 'Type'){$choices=@('Disabled','2-tone','5-tone','Unsupported (preserved)')}
   elseif($section -in @('Selective Call','Inline SelCall') -and $column -eq 'Reset'){$choices=@('Manual','Carrier drop','Timeout')}

@@ -151,6 +151,34 @@ PAGER_KEY=0x0a0b
 PAGER_SLOTS=60
 PAGER_DISABLED=2097152
 PAGER_LEN=1202
+PAGER_FORMAT_KEY=0x00df
+PAGER_FORMATS=['Function default','Alphanumeric','Numeric','Tone only']
+PAGER_FORMAT_FIELDS=[f'Format F{i}' for i in range(4)]
+def pager_formats_view(d):
+    raw=d.get(PAGER_FORMAT_KEY)
+    if raw is None:return {},True
+    if not 1<=len(raw)<=241 or raw[0]!=1 or (len(raw)-1)%4:return {},False
+    formats={}
+    for i in range(1,len(raw),4):
+        cap=int.from_bytes(raw[i:i+3],'little');flags=raw[i+3]
+        if cap>=PAGER_DISABLED or not flags or cap in formats:return {},False
+        formats[cap]=flags
+    return formats,True
+def pager_formats_encode(rows):
+    formats={}
+    for r in rows.values():
+        if not boolean(r['Enabled']):continue
+        cap=num(r['RIC'],0,PAGER_DISABLED-1,'RIC')
+        flags=0
+        for fn,k in enumerate(PAGER_FORMAT_FIELDS):
+            value=r.get(k) or PAGER_FORMATS[0]
+            if value not in PAGER_FORMATS:raise ValueError(f'RIC {cap}: invalid {k}')
+            flags|=PAGER_FORMATS.index(value)<<(2*fn)
+        if cap in formats and formats[cap]!=flags:
+            raise ValueError(f'RIC {cap}: duplicate RICs must have identical format choices')
+        formats[cap]=flags
+    return bytes([1])+b''.join(cap.to_bytes(3,'little')+bytes([flags]) for cap,flags in sorted(formats.items()) if flags)
+
 SEL_TYPES=['Disabled','2-tone','5-tone']
 SEL_RESETS=['Manual','Carrier drop','Timeout']
 SEL_GAINS=['100','30','60','0']
@@ -168,6 +196,7 @@ def alert_encode(sound,repeat):
 def paging_banks_view(d):
     raw=d.get(PAGER_KEY)
     valid=raw is None or (len(raw)==PAGER_LEN and raw[0]==1 and raw[1]<=7)
+    fmts,fmtvalid=pager_formats_view(d)
     caps=[]
     for i in range(PAGER_SLOTS):
         label=''
@@ -181,11 +210,11 @@ def paging_banks_view(d):
             ric=scalar(d,0x30+i,PAGER_DISABLED) if i<10 else PAGER_DISABLED
             alert=scalar(d,0x40+i,0) if i<10 else 0
         sound,repeat=alert_view(alert)
-        caps.append({'Slot':str(i+1),'Bank':str(i//20+1),'Enabled':yes(ric<PAGER_DISABLED),'RIC':str(ric) if ric<PAGER_DISABLED else '', 'Label':label,'Sound':sound,'Repeat':repeat})
+        caps.append({'Slot':str(i+1),'Bank':str(i//20+1),'Enabled':yes(ric<PAGER_DISABLED),'RIC':str(ric) if ric<PAGER_DISABLED else '', 'Label':label,'Sound':sound,'Repeat':repeat,**{k:PAGER_FORMATS[(fmts.get(ric,0)>>(2*fn))&3] for fn,k in enumerate(PAGER_FORMAT_FIELDS)}})
     if not valid:
         caps,_mask,_=paging_banks_view({k:v for k,v in d.items() if k!=PAGER_KEY})
         return caps,7,False
-    return caps,raw[1] if raw is not None else 7,True
+    return caps,raw[1] if raw is not None else 7,fmtvalid
 
 def paging_banks_encode(rows,mask):
     raw=bytearray([1,mask])
@@ -602,7 +631,10 @@ def replacement(b,model):
     mask=sum(1<<i for i in range(3) if boolean(r.get(f'Bank {i+1}',o[f'Bank {i+1}'])))
     oldmask=sum(1<<i for i in range(3) if boolean(o[f'Bank {i+1}']))
     if rr!=oo or mask!=oldmask:
-        if not old['_pagereditable']:raise ValueError('Unsupported paging bank record preserved; cannot edit')
+        if not old['_pagereditable']:raise ValueError('Unsupported paging bank or format record preserved; cannot edit')
+        fmt=pager_formats_encode(rr)
+        if len(fmt)>1:d[PAGER_FORMAT_KEY]=fmt
+        else:d.pop(PAGER_FORMAT_KEY,None)
         expanded=PAGER_KEY in d or mask!=7 or any(rr[n]!=oo[n] for n in range(11,61)) or any(x.get('Label') for x in rr.values())
         if expanded:
             raw=paging_banks_encode(rr,mask)
@@ -683,15 +715,18 @@ def replacement(b,model):
 def firmware_version(info):
     # DM32's shim reports type 6 on R15/R16; known HandiHam build identifiers
     # distinguish it from another OpenUV380. No broad model-only acceptance.
-    versions={'HHPAGER15-dirty':'R15','HHMSG16-dirty':'R16','HHRC1-dirty':'RC1','HHRC2-dirty':'RC2'}
+    versions={'HHPAGER15-dirty':'R15','HHMSG16-dirty':'R16','HHRC1-dirty':'RC1','HHRC2-dirty':'RC2','HHRC2P-dirty':'RC2P'}
     if info.get('radio_type') not in (6,11) or info.get('git') not in versions:
         raise ValueError('Radio firmware is not a recognized HandiHam release. Reported build: '+str(info.get('git'))+' ('+str(info.get('build'))+'). No codeplug written. Use Flash firmware to install the verified DM32 RC2 application, then Read radio again. Details: '+str(info))
     return versions[info['git']]
 def validate_target(b,version):
     state,d=kvread(b)
     if state not in ('valid','empty'):raise ValueError('Unknown or corrupt settings area: refusing radio write')
+    if PAGER_FORMAT_KEY in d:
+        if not pager_formats_view(d)[1]:raise ValueError('Invalid paging format record')
+        if version!='RC2P':raise ValueError('Per-RIC message formats require RC2P firmware; upgrade before writing')
     if PAGER_KEY in d:
-        if version!='RC2':raise ValueError('Expanded RIC banks require RC2 firmware; upgrade before writing')
+        if version not in ('RC2','RC2P'):raise ValueError('Expanded RIC banks require RC2 firmware; upgrade before writing')
         if not paging_banks_view(d)[2]:raise ValueError('Invalid expanded RIC banks')
     for n in range(1,1025):
         if not used(b,n):continue
@@ -701,8 +736,8 @@ def validate_target(b,version):
             p=params(t)
             if len(p) not in (5,51) or p[4]&0x22==0x22 or p[4]&(0x9c if len(p)==5 else 0x80):
                 raise ValueError(f'POCSAG channel {n} has invalid or unknown flags')
-            if p[4]&0x40 and version!='RC2':raise ValueError('Shared RIC banks require RC2 firmware; upgrade before writing')
-            if p[4]&0x20 and version not in ('RC1','RC2'):
+            if p[4]&0x40 and version not in ('RC2','RC2P'):raise ValueError('Shared RIC banks require RC2 firmware; upgrade before writing')
+            if p[4]&0x20 and version not in ('RC1','RC2','RC2P'):
                 raise ValueError(f'Channel {n} uses dedicated 512 bps; upgrade to RC1 before writing. R15/R16 support 512 only in background paging.')
 def radio_open(port):
     if not re.fullmatch(r'COM\d+',port,re.I):raise ValueError('Select a Windows COM port')
@@ -752,7 +787,7 @@ def main():
             source=read_img(x.source)
             b=rm.import_codeplug(read_img(x.baseline),source,x.version)
             if x.startup:
-                if x.version!='RC2':raise ValueError('Startup image transfer requires RC2 firmware')
+                if x.version not in ('RC2','RC2P'):raise ValueError('Startup image transfer requires RC2 firmware')
                 b=splash.copy_startup(b,source)
             pathlib.Path(x.out).write_bytes(b);print('Import validated; destination radio identity preserved.');return
         b=read_img(x.image);m=view(b);d=kvread(b)[1]
@@ -766,13 +801,13 @@ def main():
         # RC2 DM32 source enables SPLASH_IMAGE (color and fallback). Do not touch
         # the color sectors on older known firmware without that guarantee.
         regions=list(cps.REGIONS['radio'])
-        if info['handiham_version']=='RC2':regions.append(splash.REGION)
+        if info['handiham_version'] in ('RC2','RC2P'):regions.append(splash.REGION)
         live=c.read_image(regions,block=256)
         if x.cmd=='read':
             pathlib.Path(x.image).write_bytes(live);pathlib.Path(x.info).write_text(json.dumps(info),encoding='utf-8');print('Read complete: '+info['handiham_version']);return
         base=read_img(x.baseline);want=read_img(x.desired);backup=pathlib.Path(x.backup)
         validate_target(want,info['handiham_version'])
-        if info['handiham_version']!='RC2' and (want[splash.START:splash.END]!=base[splash.START:splash.END] or kvread(want)[1].get(splash.KEY)!=kvread(base)[1].get(splash.KEY)):
+        if info['handiham_version'] not in ('RC2','RC2P') and (want[splash.START:splash.END]!=base[splash.START:splash.END] or kvread(want)[1].get(splash.KEY)!=kvread(base)[1].get(splash.KEY)):
             raise ValueError('Startup image changes require RC2 firmware')
         if backup.exists():raise ValueError('Backup already exists')
         backup.write_bytes(live)
