@@ -1,0 +1,74 @@
+name: Publish RC2P and CPS RC2.6 prerelease
+on:
+  push:
+    branches: [fix/rc2p-pager-format-scan]
+    paths: ['.github/workflows/publish-rc2p.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-rc2p
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/fix/rc2p-pager-format-scan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_HEAD: fa8bcd007dfe3b2da6af3e89b158d4d989d12da1
+      BUILD_COMMIT: 8b690bad85795805d703ef46c06911cc0a40b4fc
+      RELEASE_TAG: rc2p-cps-rc2.6
+    steps:
+      - name: Download and verify tested artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api repos/"$GH_REPO"/actions/artifacts/18245452142/zip > firmware.zip
+          gh api repos/"$GH_REPO"/actions/artifacts/18245800990/zip > cps.zip
+          echo '3b2d938d9da4f3e545be252ffa83d7864309d483490c31107ad1cb34fd44e57c  firmware.zip' | sha256sum -c -
+          echo '1ce6a350f0512925f0deaac4045b80c5d1eb214bc091bc21e45fe3c9c3946023  cps.zip' | sha256sum -c -
+          unzip -q firmware.zip -d firmware
+          unzip -q cps.zip -d cps
+          test "$(cat firmware/source-commit.txt)" = "$BUILD_COMMIT"
+          test "$(cat cps/source-commit.txt)" = "$BUILD_COMMIT"
+          (cd firmware && sha256sum -c HandiHam-DM32-RC2-FastScan.sha256)
+          (cd cps && sha256sum -c HandiHam-CPS-RC2.6-Setup.exe.sha256)
+          mkdir release
+          cp firmware/HandiHam-DM32-RC2-FastScan.bin release/HandiHam-DM32-RC2P-PagerScan.bin
+          cp cps/HandiHam-CPS-RC2.6-Setup.exe release/
+          cd release
+          echo '86214f698865ebe377845be0ada18830c60026037752a8712776794f416bd5e2  HandiHam-DM32-RC2P-PagerScan.bin' | sha256sum -c -
+          sha256sum *.bin *.exe > SHA256SUMS.txt
+          printf 'Source head: %s\nTested PR merge commit: %s\nCI run: 52760750412\n' "$SOURCE_HEAD" "$BUILD_COMMIT" > BUILD-PROVENANCE.txt
+      - name: Publish immutable-version prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          ## HandiHam DM32 RC2P + Windows CPS RC2.6
+          
+          Experimental application firmware and matching Windows CPS for DM32UV.
+          
+          - CAP-keyed POCSAG function-format overrides, including explicit alphanumeric decoding.
+          - Dedicated paging-zone scanning; preamble and sync hold; VHF background paging.
+          - Manual PTT returns to the selected voice channel; paging channels remain receive-only.
+          - Firmware target build and stack checks, host regression tests, CPS packaging and PowerShell syntax checks passed.
+          - Physical-radio verification of 512 baud paging and mixed-channel scan is pending. Not a certified life-safety receiver.
+          
+          Install CPS RC2.6 and back up your radio/codeplug before flashing the application BIN using the existing codec-preserving flasher. For a known alphanumeric page sent with function 0, set that RIC's F0 format to Alpha. Leave other formats at their appropriate defaults. Use only authorized transmit channels.
+          
+          Verify the downloads using SHA256SUMS.txt. No personal codeplug, pager addresses or proprietary codec payload is included. The existing stable distribution is unchanged. The web CPS is not included in this version because its format editor is not yet updated.
+          
+          Source and build history: [PR #1](https://github.com/N1EMS/N1EMS-HandiHam/pull/1) and [CI run](https://github.com/N1EMS/N1EMS-HandiHam/actions/runs/52760750412).
+          EOF
+          gh release create "$RELEASE_TAG" --target "$SOURCE_HEAD" --title 'HandiHam DM32 RC2P + CPS RC2.6' --prerelease --notes-file "$RUNNER_TEMP/notes.md" HandiHam-DM32-RC2P-PagerScan.bin HandiHam-CPS-RC2.6-Setup.exe SHA256SUMS.txt BUILD-PROVENANCE.txt
+          gh release view "$RELEASE_TAG" --json url,tagName,isPrerelease,assets
