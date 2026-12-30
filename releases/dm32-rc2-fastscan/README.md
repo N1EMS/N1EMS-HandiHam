@@ -1,6 +1,15 @@
 # HandiHam DM32UV RC2 — FastScan and Pager Priority (public preview)
 
-Released December 29, 2026. This is the **source release**, not a prebuilt firmware binary. The C-SKY target compiler was unavailable during preparation. The target link, stack check, and real-radio operation must be verified before use.
+Released December 29, 2026. The owner supplied a locally built DM32 application BIN following the source publication. Both the binary and full public source are available.
+
+## Download firmware BIN
+
+- **[HandiHam-DM32-RC2-FastScan.bin](https://raw.githubusercontent.com/N1EMS/N1EMS-HandiHam/main/releases/dm32-rc2-fastscan/HandiHam-DM32-RC2-FastScan.bin)** (789,732 bytes)
+- [Matching SHA-256 sidecar](HandiHam-DM32-RC2-FastScan.sha256)
+
+Firmware identity: `HHRC2-dirty`. Static validation using CPS RC2.4 confirmed DM32 board identity, expected application header, size below the codec boundary, and codec-preserving upgrade plan. No flash or radio test was performed during publication. Back up first and use the codec-preserving CPS/flasher. This is a raw application, not stock firmware or a full flash image.
+
+The uploaded binary is the owner's exact build, not a reproducibly rebuilt binary from the public source. It may retain the original default paging RIC; the public source has unset RIC slots disabled. Configure your own paging RICs or intentional All Call before enabling paging. Existing programmed settings remain user-controlled. Target stack-check logs and physical reception/transmission results were not supplied.
 
 ## Build in Ubuntu / WSL
 

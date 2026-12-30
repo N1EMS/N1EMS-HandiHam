@@ -8,10 +8,11 @@ HandiHam is an accessibility-focused downstream fork for the Baofeng DM-32UV. It
 
 - **[Download HandiHam CPS RC2.4 for Windows](https://raw.githubusercontent.com/N1EMS/N1EMS-HandiHam/main/releases/cps-rc2.4/HandiHam-CPS-RC2.4-Setup.exe)**
 - [CPS RC2.4 source and installation notes](releases/cps-rc2.4/README.md)
+- **[Download RC2 FastScan DM32 application firmware BIN](https://raw.githubusercontent.com/N1EMS/N1EMS-HandiHam/main/releases/dm32-rc2-fastscan/HandiHam-DM32-RC2-FastScan.bin)**
 - [RC2 FastScan firmware source and build instructions](releases/dm32-rc2-fastscan/README.md)
 - [Firmware source updater / build script](https://raw.githubusercontent.com/N1EMS/N1EMS-HandiHam/main/releases/dm32-rc2-fastscan/Update-HandiHam-DM32-RC2-FastScan.sh)
 
-RC2 adds paging synchronization priority, manual PTT takeover, a protected dispatch reply window, and background paging during quiet scanning. The public release leaves unset paging RICs disabled. The firmware is source-only pending a successful target build; host tests passed but physical RF and life-safety performance are unverified. CPS RC2.4 is also a preview (offline tests passed; Windows GUI and radio hardware unverified).
+RC2 adds paging synchronization priority, manual PTT takeover, a protected dispatch reply window, and background paging during quiet scanning. The public source leaves unset paging RICs disabled. An owner-supplied prebuilt DM32 application BIN is available; it may retain the earlier default RIC, so configure your own paging settings before enabling. The BIN passed static DM32 header, board, version and codec-boundary validation; host tests passed on the source, but physical RF and life-safety performance are unverified. CPS RC2.4 is also a preview (offline tests passed; Windows GUI and radio hardware unverified).
 
 ## Experimental R15 — December 25, 2026
 
